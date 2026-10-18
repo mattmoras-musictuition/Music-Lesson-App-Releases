@@ -36,9 +36,8 @@ import { preferredDisplayName } from "../utils/studentName";
 import { electronPrintToPdf } from "../data/exportHelpers";
 import { uploadExportToDocuments } from "../utils/exportToDocuments";
 import {
-  buildConcertProgramHtml, buildProgramRows, estimateProgramPages,
-  autoFitProgramScale, clampProgramScale,
-  MIN_PROGRAM_SCALE, MAX_PROGRAM_SCALE, PROGRAM_SCALE_STEP,
+  buildConcertProgramHtml, measureProgramAutoFit, nudgedProgramScale,
+  MIN_PROGRAM_SCALE,
 } from "../utils/concertProgramHtml";
 import { LinkBrowser } from "../components/LinkBrowser";
 import { ConcertAttachmentsPanel } from "../components/ConcertAttachmentsPanel";
@@ -120,7 +119,10 @@ export function ConcertsManager({ schools, students, teachers, bands, notify, go
 
   // ── Program export (§4.7) ───────────────────────────────────
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportScale, setExportScale] = useState(1);
+  // 0 = Auto (the measured fit); each step is 5% smaller, never larger.
+  const [exportNudge, setExportNudge] = useState(0);
+  // The auto-fit scale measured from the rendered document; null until known.
+  const [exportAutoFit, setExportAutoFit] = useState(null);
   const [exportBusy, setExportBusy] = useState(false);
 
   // ── Paperclip hover list ────────────────────────────────────
@@ -448,18 +450,21 @@ export function ConcertsManager({ schools, students, teachers, bands, notify, go
   // beat, so reading the draft avoids printing a title one edit behind.
   const programTitle = (titleDraft || "").trim() || (concert?.title || "").trim();
 
-  const programRows = useMemo(
-    () => buildProgramRows(items, studentsById, instAbbrevs),
-    [items, studentsById, instAbbrevs]
+  // The concert's own school, by concerts.school_id — it supplies the
+  // programme's school line and the acronym stripped from the title.
+  const programSchool = useMemo(
+    () => (schools || []).find(sc => sc.id === (concert?.schoolId || selectedSchool)) || null,
+    [schools, concert, selectedSchool]
   );
 
-  // Page count for the "before saving" report. Recomputed as the nudge moves,
-  // from the same layout model the builder uses, so the number shown and the
-  // document produced can't disagree.
-  const exportPages = useMemo(
-    () => estimateProgramPages({ title: programTitle, rows: programRows, scale: exportScale }),
-    [programTitle, programRows, exportScale]
-  );
+  const buildProgramHtml = (nudgeSteps) => buildConcertProgramHtml({
+    title: programTitle, school: programSchool, items, studentsById, nudgeSteps,
+  });
+
+  // Effective scale for the label and the minus floor. Unknown until the
+  // measurement lands; the printed document measures for itself either way.
+  const exportEffectiveScale = exportAutoFit == null ? null : nudgedProgramScale(exportAutoFit, exportNudge);
+  const exportAtFloor = exportEffectiveScale != null && exportEffectiveScale <= MIN_PROGRAM_SCALE + 1e-9;
 
   // buildExportFilename is not reused here: it is week-centric and always
   // produces a "Master"/"Week N" head, which would label a concert program
@@ -480,21 +485,21 @@ export function ConcertsManager({ schools, students, teachers, bands, notify, go
       notify && notify("Add at least one piece before exporting the program", "warning");
       return;
     }
-    setExportScale(autoFitProgramScale({ title: programTitle, rows: programRows }));
+    if (!programSchool) {
+      console.warn("[concerts] no school record for this concert — the programme prints without a school line");
+    }
+    // The nudge resets to Auto on every open — no persistence.
+    setExportNudge(0);
+    setExportAutoFit(null);
     setExportOpen(true);
+    measureProgramAutoFit(buildProgramHtml(0)).then(setExportAutoFit);
   };
-
-  const nudgeScale = (delta) =>
-    setExportScale(s => Math.round(clampProgramScale(s + delta) * 100) / 100);
 
   const runExport = async () => {
     if (!concert || items.length === 0) return;
     setExportBusy(true);
     try {
-      const html = buildConcertProgramHtml({
-        title: programTitle, items, studentsById,
-        abbreviations: instAbbrevs, scale: exportScale,
-      });
+      const html = buildProgramHtml(exportNudge);
       const pdfBase64 = await electronPrintToPdf(html);
       if (!pdfBase64) {
         notify && notify("PDF generation unavailable — program not saved", "danger");
@@ -519,7 +524,7 @@ export function ConcertsManager({ schools, students, teachers, bands, notify, go
         schoolId: selectedSchool,
       });
       if (doc) {
-        notify && notify(`Program saved to Documents — ${exportPages} page${exportPages === 1 ? "" : "s"}`);
+        notify && notify("Program saved to Documents");
         setExportOpen(false);
       } else {
         // Reached when the upload to the documents bucket fails — the PDF
@@ -1059,34 +1064,32 @@ export function ConcertsManager({ schools, students, teachers, bands, notify, go
             <div style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 10, padding: "14px 16px", marginBottom: 18 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <div>
-                  <div style={{ fontSize: 20, fontWeight: 700, color: colors.text }}>
-                    {exportPages} page{exportPages === 1 ? "" : "s"}
+                  <div style={{ fontSize: 15, fontWeight: 700, color: colors.text }}>
+                    Text size: {exportNudge === 0 || exportEffectiveScale == null ? "Auto" : `${Math.round(exportEffectiveScale * 100)}%`}
                   </div>
                   <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
-                    Text size {Math.round(exportScale * 100)}%
-                    {exportScale <= MIN_PROGRAM_SCALE + 1e-9 && " — smallest readable"}
-                    {exportScale >= MAX_PROGRAM_SCALE - 1e-9 && " — largest"}
+                    {exportAtFloor ? "Smallest allowed" : exportNudge === 0 ? "Largest size that fits one page" : "Smaller than Auto"}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <button onClick={() => nudgeScale(-PROGRAM_SCALE_STEP)}
-                    disabled={exportScale <= MIN_PROGRAM_SCALE + 1e-9}
+                  <button onClick={() => setExportNudge(n => n + 1)}
+                    disabled={(exportAutoFit == null || exportAtFloor)}
                     title="Smaller"
-                    style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${colors.border}`, background: colors.cardBg, color: colors.text, cursor: exportScale <= MIN_PROGRAM_SCALE + 1e-9 ? "not-allowed" : "pointer", opacity: exportScale <= MIN_PROGRAM_SCALE + 1e-9 ? 0.4 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                    style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${colors.border}`, background: colors.cardBg, color: colors.text, cursor: (exportAutoFit == null || exportAtFloor) ? "not-allowed" : "pointer", opacity: (exportAutoFit == null || exportAtFloor) ? 0.4 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <Minus size={14} />
                   </button>
-                  <button onClick={() => nudgeScale(PROGRAM_SCALE_STEP)}
-                    disabled={exportScale >= MAX_PROGRAM_SCALE - 1e-9}
-                    title="Larger"
-                    style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${colors.border}`, background: colors.cardBg, color: colors.text, cursor: exportScale >= MAX_PROGRAM_SCALE - 1e-9 ? "not-allowed" : "pointer", opacity: exportScale >= MAX_PROGRAM_SCALE - 1e-9 ? 0.4 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                  <button onClick={() => setExportNudge(n => Math.max(0, n - 1))}
+                    disabled={exportNudge === 0}
+                    title="Larger (up to Auto)"
+                    style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${colors.border}`, background: colors.cardBg, color: colors.text, cursor: exportNudge === 0 ? "not-allowed" : "pointer", opacity: exportNudge === 0 ? 0.4 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <Plus size={14} />
                   </button>
                 </div>
               </div>
               <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 10, lineHeight: 1.5 }}>
-                The page count is an estimate from the text, so a program right on a
-                boundary can land a line either way. It won't shrink below the smallest
-                readable size — past that it runs onto another page instead.
+                Auto sizes the text to the largest that fits on one page. Smaller is
+                available if you want more space; it can never go above Auto, so the
+                program always stays on one page.
               </div>
             </div>
 

@@ -7,69 +7,56 @@
 // independent of exportHelpers.js, whose builders are timetable-shaped
 // and whose shared CSS is landscape-biased.
 //
-// WHAT THIS IS: a handout given to parents at a school concert. It is
-// not a running sheet and not a backstage document. That is why there
-// are no item numbers, no teachers, no notes, no attachments, no band
-// names and no date/venue — the numbering exists in the app for
+// WHAT THIS IS: a formal programme handed to parents at a school
+// concert. It is not a running sheet and not a backstage document. That
+// is why there are no item numbers, no teachers, no notes, no
+// attachments and no band names — the numbering exists in the app for
 // ordering only, and everything else is production detail an audience
 // does not want.
+//
+// ── DESIGN (locked with Matt from mockups) ──────────────────
+// A4 page with a double ruled frame; Cormorant Garamond throughout,
+// everything centred. Header: school line (small caps-style), concert
+// title, italic date, a line of music notes; then each piece as a
+// title over an italic performer line; a single ♫ to close.
 //
 // ── ORIENTATION ─────────────────────────────────────────────
 // preload.js:28 accepts only (html) and drops any options argument, so
 // orientation CANNOT be passed through the Electron bridge. Portrait is
-// therefore set by this document's own `@page` rule, which is how the
-// invoice PDFs already come out portrait. Nothing here may depend on
-// passing print options.
+// therefore set by this document's own `@page` rule. Nothing here may
+// depend on passing print options.
 //
 // ── FITTING ─────────────────────────────────────────────────
-// Nothing in the existing export pipeline does page fitting, scaling or
-// page counting, so the model below is built from scratch. It is an
-// ESTIMATE: the PDF is rendered by Chromium in the main process and
-// this code never sees the result, so text is measured by a typographic
-// model here rather than by the renderer. See layoutProgram() for the
-// model and its known biases.
+// The program always fits one page. The fit is MEASURED, not
+// estimated: an inline script in the document lays the page out in the
+// real renderer (the hidden Electron window that prints it), finds the
+// largest scale ≤ 1 at which the content fits inside the inner frame,
+// and applies it as one CSS variable that every size and gap is
+// multiplied by. That runs at load, before printToPDF fires (the main
+// process waits for did-finish-load plus a settle delay). The export
+// dialog runs the same document in a hidden iframe to learn the
+// auto-fit scale for its label — see measureProgramAutoFit().
 // ============================================================
 
-import { abbreviateInstrument } from "./resourcesDB";
 import { preferredDisplayName } from "./studentName";
+import { getSchoolAcronym } from "./helpers";
+import { CORMORANT_FONT_FACE_CSS } from "./concertProgramFonts";
 
-// ── Page geometry ───────────────────────────────────────────
-// A4 portrait. Margins chosen deliberately: 18mm top/bottom and 16mm
-// sides clear the non-printable edge every consumer printer reserves
-// (typically 5mm, up to ~10mm on some models) with room to spare, and
-// leave a 178mm measure — a comfortable line length for centred text
-// that doesn't run so wide the eye loses its place.
-const MM_TO_PT      = 2.834645669;
-const MARGIN_V_MM   = 18;
-const MARGIN_H_MM   = 16;
-const USABLE_W_PT   = (210 - MARGIN_H_MM * 2) * MM_TO_PT;   // 504.6pt
-const USABLE_H_PT   = (297 - MARGIN_V_MM * 2) * MM_TO_PT;   // 739.8pt
+// ── Scale ───────────────────────────────────────────────────
+// 1.0 is the locked design. Auto-fit never enlarges past it, and never
+// shrinks below the floor: a program that still overflows at 70% keeps
+// 70% and is allowed to overflow (with a console warning) rather than
+// becoming unreadable.
+export const MIN_PROGRAM_SCALE  = 0.70;
+export const PROGRAM_NUDGE_STEP = 0.05;
 
-// ── Type scale, at scale = 1.0 ──────────────────────────────
-const BASE_HEADING_PT   = 26;
-const BASE_PIECE_PT     = 15;
-const BASE_PERFORMER_PT = 13;
-
-// ── The readability floor ───────────────────────────────────
-// The performer line is the smallest text on the page and the thing a
-// parent actually squints at in a dim hall, so the floor is set on it:
-// 11pt. That is the low end of book body text — comfortably above the
-// 8–9pt newspapers use — and stays legible at arm's length (~40cm) in
-// poor light for readers with ordinary age-related presbyopia. Below it
-// the program fails at its one job, so the program flows onto a second
-// page instead. Paper is cheap; an unreadable handout is not.
-//
-// MIN_PROGRAM_SCALE is derived from that floor rather than picked, so a
-// scale that violates the floor is not expressible: at 0.85 the
-// performer text is 11.05pt.
-export const MIN_PROGRAM_SCALE = 0.85;
-export const MAX_PROGRAM_SCALE = 1.30;
-export const PROGRAM_SCALE_STEP = 0.05;
-
-export function clampProgramScale(s) {
-  const n = Number(s);
-  if (!Number.isFinite(n)) return 1;
-  return Math.min(MAX_PROGRAM_SCALE, Math.max(MIN_PROGRAM_SCALE, n));
+// The manual nudge only ever goes DOWN from auto-fit, in 5% steps of the
+// auto-fit scale, clamped at the floor. It can never exceed auto-fit, so
+// it can never push the program onto a second page.
+export function nudgedProgramScale(autoFit, steps) {
+  const a = Number.isFinite(autoFit) ? autoFit : 1;
+  const n = Math.max(0, Math.floor(Number(steps) || 0));
+  return Math.max(MIN_PROGRAM_SCALE, a * (1 - PROGRAM_NUDGE_STEP * n));
 }
 
 function esc(s) {
@@ -84,6 +71,94 @@ function lookupStudent(studentsById, id) {
   if (!studentsById || !id) return null;
   if (typeof studentsById.get === "function") return studentsById.get(id) || null;
   return studentsById[id] || null;
+}
+
+// ── Heading model ───────────────────────────────────────────
+//
+// concerts.title is ONE free-text box, retyped each year, and there is no
+// date column — Matt types e.g. "EBPS Spring Concert - 24th October 2026".
+// The programme wants those as separate lines, so the title is read for
+// that pattern. Anything that doesn't match prints as typed: text is never
+// dropped, reformatted or invented.
+
+const MONTHS = [
+  "january", "february", "march", "april", "may", "june",
+  "july", "august", "september", "october", "november", "december",
+];
+const WEEKDAY_RE = /^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?,?\s+/i;
+
+function monthIndex(word) {
+  const w = String(word || "").toLowerCase().replace(/\.$/, "");
+  if (w.length < 3) return -1;
+  // "Sept" is the one common abbreviation that isn't the first 3 letters.
+  if (w === "sept") return 8;
+  return MONTHS.findIndex(m => m === w || (w.length === 3 && m.startsWith(w)));
+}
+
+const validDay = d => d >= 1 && d <= 31;
+
+// True when the whole string reads as a calendar date. Accepts an optional
+// leading weekday, ordinal suffixes, day-first or month-first names, and
+// numeric d/m/y with "/", "-" or "." separators. Year optional for the
+// worded forms ("24th October").
+export function looksLikeDate(text) {
+  let s = String(text || "").trim();
+  if (!s) return false;
+  s = s.replace(WEEKDAY_RE, "");
+  s = s.replace(/(\d+)(st|nd|rd|th)\b/gi, "$1").replace(/,/g, " ").replace(/\s+/g, " ").trim();
+
+  let m = s.match(/^(\d{1,2})\s+([A-Za-z]+\.?)(?:\s+(\d{2}|\d{4}))?$/);       // 24 October 2026
+  if (m) return validDay(+m[1]) && monthIndex(m[2]) >= 0;
+
+  m = s.match(/^([A-Za-z]+\.?)\s+(\d{1,2})(?:\s+(\d{2}|\d{4}))?$/);           // October 24 2026
+  if (m) return validDay(+m[2]) && monthIndex(m[1]) >= 0;
+
+  m = s.match(/^(\d{1,2})([/.-])(\d{1,2})\2(\d{2}|\d{4})$/);                   // 24/10/2026
+  if (m) return validDay(+m[1]) && +m[3] >= 1 && +m[3] <= 12;
+
+  return false;
+}
+
+// "East Bentleigh Primary School" → "East Bentleigh Primary". Uppercased
+// by CSS at print time, so the stored casing is left alone here.
+export function schoolLineText(schoolName) {
+  return String(schoolName || "").trim().replace(/\s*\bschool\s*$/i, "").trim();
+}
+
+/**
+ * Split the stored concert title into the programme's heading lines.
+ *
+ * 1. Strip a leading school acronym (followed by whitespace), any case.
+ * 2. If what's left ends in " - ", " – " or " — " plus a date, split there.
+ *    The date is kept EXACTLY as typed (trimmed).
+ * 3. An empty result falls back to the full original title.
+ *
+ * @param {string} title   — concerts.title, verbatim
+ * @param {string} acronym — getSchoolAcronym(school), may be ""
+ * @returns {{ title: string, date: string }}
+ */
+export function parseConcertTitle(title, acronym) {
+  const original = String(title || "").trim();
+  let rest = original;
+
+  // The date comes off first, so "EBPS - 24th October 2026" is seen as an
+  // acronym-only title (→ fallback) rather than leaving a stray dash.
+  let date = "";
+  // Greedy head: the LAST separator wins, so a dash inside the title stays.
+  const m = rest.match(/^(.*\S)\s+[-–—]\s+(\S.*)$/);
+  if (m && looksLikeDate(m[2])) {
+    rest = m[1].trim();
+    date = m[2].trim();
+  }
+
+  const ac = String(acronym || "").trim();
+  if (ac) {
+    const escaped = ac.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    rest = rest.replace(new RegExp(`^${escaped}(\\s+|$)`, "i"), "").trim();
+  }
+
+  if (!rest) return { title: original, date: "" };
+  return { title: rest, date };
 }
 
 // ── Content model ───────────────────────────────────────────
@@ -112,124 +187,65 @@ function performerName(p, studentsById) {
   return stored;
 }
 
-// "Alice Walker (Gtr)" — or "Alice Walker" when the instrument is blank
-// or unresolvable. abbreviateInstrument returns "" for a blank name, and
-// that empty string is what suppresses the parenthetical, so "Name ()"
-// can never print (§4.8).
-function performerText(p, studentsById, abbreviations) {
+// "Mia Gerger (Piano)" — the stored instrument name in full, never the
+// abbreviation (a formal programme spells everything out). A blank
+// instrument suppresses the parenthetical, so "Name ()" can never print.
+function performerText(p, studentsById) {
   const name = performerName(p, studentsById);
   if (!name) return "";
-  const ab = abbreviateInstrument(p?.instrument, abbreviations);
-  return ab ? `${name} (${ab})` : name;
+  const inst = (p?.instrument || "").trim();
+  return inst ? `${name} (${inst})` : name;
 }
 
 // One row per piece, in the order given. Performers are comma-separated
 // on one wrapping run and deliberately NOT grouped by instrument. A
 // piece with no resolvable performers keeps its title and prints alone.
-export function buildProgramRows(items, studentsById, abbreviations) {
+export function buildProgramRows(items, studentsById) {
   return (items || []).map(it => ({
     title: (it?.title || "").trim(),
     performers: (it?.performers || [])
-      .map(p => performerText(p, studentsById, abbreviations))
+      .map(p => performerText(p, studentsById))
       .filter(Boolean)
       .join(", "),
   }));
 }
 
-// ── Layout model ────────────────────────────────────────────
+// ── In-page fit script ──────────────────────────────────────
 //
-// ESTIMATED, not measured. Line wrapping is approximated by average
-// glyph advance: for mixed-case Latin text in a proportional sans, mean
-// advance is close to 0.50em. Real wrapping breaks at spaces, so the
-// ragged right edge wastes a little of every line — the 0.95 factor on
-// the usable width accounts for that rather than pretending characters
-// pack flush to the margin. Known residual bias: an unusually long
-// single name straddling a break can still cost one more line than this
-// predicts, so the estimate can under-count. It never over-counts by
-// more than the same margin.
-function wrappedLines(text, sizePt) {
-  const s = String(text || "");
-  if (!s) return 0;
-  const perLine = Math.max(1, Math.floor((USABLE_W_PT * 0.95) / (sizePt * 0.5)));
-  return Math.max(1, Math.ceil(s.length / perLine));
-}
-
-// Pack the pieces into pages at a given scale and report how they fall.
-// A piece block is atomic — title and performers are measured and placed
-// together — which is the same guarantee `break-inside: avoid` gives the
-// renderer, so the two agree about where pages break.
-function layoutProgram({ title, rows, scale }) {
-  const s          = clampProgramScale(scale);
-  const headingPt  = BASE_HEADING_PT * s;
-  const piecePt    = BASE_PIECE_PT * s;
-  const perfPt     = BASE_PERFORMER_PT * s;
-
-  const headingH = (title || "").trim()
-    ? wrappedLines(title, headingPt) * headingPt * 1.22 + headingPt * 0.9
-    : 0;
-
-  // Height of each piece block, excluding the gap that follows it.
-  const blockH = rows.map(r => {
-    let h = wrappedLines(r.title || "—", piecePt) * piecePt * 1.30;
-    if (r.performers) {
-      h += perfPt * 0.30;                                        // title→performers
-      h += wrappedLines(r.performers, perfPt) * perfPt * 1.45;
+// Runs inside the rendered document. Steps the scale down from 1.0 in 1%
+// increments until the content fits the inner frame's content box, floor
+// MIN_PROGRAM_SCALE; then applies the nudge (which only ever goes lower).
+// The result is published on window.__programFit for the dialog's
+// measurement iframe and for the runtime checks.
+//
+// Fonts are awaited first: measuring before Cormorant has loaded would
+// fit the fallback face, whose metrics differ.
+function fitScript(nudgeSteps) {
+  return `
+(function () {
+  var MIN = ${MIN_PROGRAM_SCALE}, STEP = ${PROGRAM_NUDGE_STEP}, NUDGE = ${Math.max(0, Math.floor(nudgeSteps || 0))};
+  function fit() {
+    var root = document.documentElement;
+    var frame = document.querySelector(".frame-inner");
+    var content = document.querySelector(".content");
+    var cs = getComputedStyle(frame);
+    var room = frame.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    function fitsAt(s) {
+      root.style.setProperty("--s", String(s));
+      return content.getBoundingClientRect().height <= room + 0.5;
     }
-    return h;
-  });
-  const baseGap = perfPt * 1.0;
-
-  // Greedy pack. A block that doesn't fit the remaining space starts a
-  // new page — never splits.
-  const pages = [];
-  let current = [];
-  let used    = headingH;
-  rows.forEach((_, i) => {
-    const need = blockH[i] + (current.length ? baseGap : 0);
-    if (current.length && used + need > USABLE_H_PT) {
-      pages.push({ idx: current, used });
-      current = [i];
-      used    = blockH[i];
-    } else {
-      current.push(i);
-      used += need;
+    var auto = MIN, overflow = true;
+    for (var i = 100; i >= Math.round(MIN * 100); i--) {
+      if (fitsAt(i / 100)) { auto = i / 100; overflow = false; break; }
     }
-  });
-  pages.push({ idx: current, used });
-
-  return { scale: s, headingPt, piecePt, perfPt, headingH, blockH, baseGap, pages, pageCount: pages.length };
-}
-
-// Largest scale that achieves the FEWEST pages.
-//
-// Page count falls monotonically as the scale falls, so the minimum is
-// found at MIN_PROGRAM_SCALE and the best scale is the largest one that
-// still reaches it. This handles both directions of the tension in the
-// brief: a program that fits at 1.0 is never shrunk, a program one line
-// over is squeezed just enough, and a program that needs two pages no
-// matter what is rendered at full size rather than shrunk pointlessly to
-// the floor — a smaller two-page program is strictly worse than a
-// comfortable two-page program.
-//
-// Never searches above 1.0: auto-fit does not enlarge. Growing past the
-// designed size is the manual nudge's job.
-export function autoFitProgramScale({ title, rows }) {
-  const candidates = [];
-  for (let s = 1.0; s >= MIN_PROGRAM_SCALE - 1e-9; s -= PROGRAM_SCALE_STEP) {
-    candidates.push(Math.round(s * 100) / 100);
+    if (overflow) console.warn("[concert program] content overflows the page even at the " + Math.round(MIN * 100) + "% floor");
+    var scale = Math.max(MIN, auto * (1 - STEP * NUDGE));
+    root.style.setProperty("--s", String(scale));
+    window.__programFit = { autoFit: auto, scale: scale, nudgeSteps: NUDGE, overflow: overflow };
   }
-  let best = candidates[0];
-  let bestPages = layoutProgram({ title, rows, scale: best }).pageCount;
-  for (const s of candidates) {
-    const p = layoutProgram({ title, rows, scale: s }).pageCount;
-    if (p < bestPages) { bestPages = p; best = s; }
-  }
-  return best;
-}
-
-// Page count for the dialog's "before saving" report.
-export function estimateProgramPages({ title, rows, scale }) {
-  return layoutProgram({ title, rows, scale }).pageCount;
+  var ready = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+  ready.then(fit, fit);
+})();`;
 }
 
 // ── HTML ────────────────────────────────────────────────────
@@ -237,102 +253,127 @@ export function estimateProgramPages({ title, rows, scale }) {
 /**
  * Build the complete printable program document.
  *
- * @param {Object}   params
- * @param {string}   params.title          — concert heading, verbatim from concerts.title
- * @param {Array}    params.items          — concert_items in position order
+ * @param {Object}     params
+ * @param {string}     params.title        — concerts.title, verbatim
+ * @param {Object}     params.school       — the concert's school record (by concerts.school_id)
+ * @param {Array}      params.items        — concert_items in position order
  * @param {Map|Object} params.studentsById — for resolving linked performers to full names
- * @param {Object}   params.abbreviations  — instrument name → short form (cluster 4)
- * @param {number}   [params.scale=1]      — type scale; clamped to the readability floor
+ * @param {number}     [params.nudgeSteps=0] — 5% steps below auto-fit; 0 = Auto
  * @returns {string} a complete HTML document
  */
-export function buildConcertProgramHtml({ title, items, studentsById, abbreviations, scale = 1 }) {
-  const rows = buildProgramRows(items, studentsById, abbreviations);
-  const L    = layoutProgram({ title, rows, scale });
+export function buildConcertProgramHtml({ title, school, items, studentsById, nudgeSteps = 0 }) {
+  const rows    = buildProgramRows(items, studentsById);
+  const heading = parseConcertTitle(title, school ? getSchoolAcronym(school) : "");
+  const schoolLine = schoolLineText(school?.name);
 
-  // ── Vertical distribution (§4.7: fill the page, don't pack to the top) ──
-  //
-  // SINGLE PAGE: the slack is spread into the gaps between pieces so a
-  // short program breathes instead of leaving a block of white below it.
-  // The per-gap share is capped at 3× the base gap so a two-piece program
-  // doesn't end up with its pieces half a page apart, and whatever slack
-  // the cap leaves over is split above and below — centring the block
-  // vertically, which reads as deliberate rather than as a gap at the end.
-  //
-  // MULTI-PAGE: no distribution at all. The full pages are already packed
-  // to capacity, and the FINAL page is left top-aligned with however
-  // little it holds. A half-full last page is NOT stretched to fill —
-  // stretched-out orphans look like a layout fault, and spacing that
-  // changes from page to page is worse than honest white space at the end.
-  let extraGap = 0;
-  let topPad   = 0;
-  if (L.pageCount === 1) {
-    const contentH = L.headingH
-      + L.blockH.reduce((a, b) => a + b, 0)
-      + Math.max(0, rows.length - 1) * L.baseGap;
-    const slack = Math.max(0, USABLE_H_PT - contentH);
-    const gaps  = Math.max(0, rows.length - 1);
-    if (gaps > 0) extraGap = Math.min(slack / gaps, L.baseGap * 3);
-    topPad = Math.max(0, (slack - extraGap * gaps) / 2);
-  }
+  const piecesHtml = rows.map(r => `
+      <div class="piece">
+        <div class="piece-title">${esc(r.title || "Untitled")}</div>
+        ${r.performers ? `<div class="performers">${esc(r.performers)}</div>` : ""}
+      </div>`).join("");
 
-  const pt = n => `${Math.round(n * 100) / 100}pt`;
-
-  const piecesHtml = rows.map((r, i) => `
-    <div class="piece"${i > 0 ? ` style="margin-top:${pt(L.baseGap + extraGap)}"` : ""}>
-      <div class="piece-title">${esc(r.title || "Untitled")}</div>
-      ${r.performers ? `<div class="performers">${esc(r.performers)}</div>` : ""}
-    </div>`).join("");
+  // Every size and gap is the locked design's px value (measured at a
+  // 794px-wide page, i.e. A4 at 96dpi) times --s. Letter-spaced lines get
+  // a matching left pad so the trailing spacing doesn't pull them off
+  // centre.
+  const px = n => `calc(${n}px * var(--s))`;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>${esc(title || "Concert Program")}</title>
+<title>${esc(heading.title || "Concert Program")}</title>
 <style>
+${CORMORANT_FONT_FACE_CSS}
   /* Portrait is set HERE, not via bridge options — preload.js drops them. */
-  @page { size: A4 portrait; margin: ${MARGIN_V_MM}mm ${MARGIN_H_MM}mm; }
+  @page { size: A4 portrait; margin: 0; }
+  :root { --s: 1; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #FFFFFF; }
   body {
-    /* System sans rather than a serif: no fine strokes to lose in the
-       dim hall this is read in. */
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    color: #000000;
-    text-align: center;              /* §4.7 — everything centred */
-    -webkit-font-smoothing: antialiased;
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    color: #1a1a1a;
+    text-align: center;
+    -webkit-print-color-adjust: exact;
   }
-  .heading {
-    font-size: ${pt(L.headingPt)};
-    line-height: 1.22;
-    font-weight: 700;
-    margin: 0 0 ${pt(L.headingPt * 0.9)};
-    /* The heading repeating mid-program would read as a second concert. */
-    break-inside: avoid; page-break-inside: avoid;
+  /* The sheet IS the page. A hair under 297mm so sub-pixel rounding can
+     never spill a blank second page. Overflow stays visible: a program
+     too long even at the floor runs on rather than losing text. */
+  .sheet { width: 210mm; height: 296.5mm; padding: 10mm; }
+  .frame-outer { height: 100%; border: 2px solid #2b2b2b; padding: 1.5mm; }
+  .frame-inner { height: 100%; border: 1px solid #2b2b2b; padding: 10mm 13mm 8mm; }
+  .school {
+    font-size: ${px(15)}; font-weight: 400; color: #555;
+    text-transform: uppercase;
+    letter-spacing: ${px(5)}; padding-left: ${px(5)};
+    line-height: 1.3;
   }
-  /* A piece is atomic: its title never sits on one page with its
-     performers on the next. This is the renderer-side half of the same
-     guarantee layoutProgram() models when it packs pages. */
-  .piece { break-inside: avoid; page-break-inside: avoid; }
-  .piece-title {
-    font-size: ${pt(L.piecePt)};
-    line-height: 1.30;
-    font-weight: 600;
+  .title { font-size: ${px(38)}; font-weight: 500; line-height: 1.15; margin-top: ${px(10)}; }
+  .date  { font-size: ${px(19)}; font-style: italic; color: #555; line-height: 1.3; margin-top: ${px(6)}; }
+  .notes {
+    font-size: ${px(20)}; color: #555; line-height: 1.3;
+    letter-spacing: ${px(12)}; padding-left: ${px(12)};
+    margin-top: ${px(10)};
   }
+  .pieces { margin-top: ${px(30)}; }
+  .piece + .piece { margin-top: ${px(13)}; }
+  .piece-title { font-size: ${px(22)}; font-weight: 500; line-height: 1.2; }
   .performers {
-    font-size: ${pt(L.perfPt)};
-    line-height: 1.45;
-    margin-top: ${pt(L.perfPt * 0.30)};
-    /* Long runs of performers wrap rather than shrinking the whole
-       program; centred so the ragged edges balance. */
+    font-size: ${px(17)}; font-style: italic; color: #444; line-height: 1.35;
     word-wrap: break-word;
   }
+  .closing { font-size: ${px(20)}; color: #555; line-height: 1.3; margin-top: ${px(20)}; }
 </style>
 </head>
 <body>
-  <div style="padding-top:${pt(topPad)}">
-    ${(title || "").trim() ? `<div class="heading">${esc(title)}</div>` : ""}
-    ${piecesHtml}
-  </div>
+  <div class="sheet"><div class="frame-outer"><div class="frame-inner"><div class="content">
+    ${schoolLine ? `<div class="school">${esc(schoolLine)}</div>` : ""}
+    ${heading.title ? `<div class="title">${esc(heading.title)}</div>` : ""}
+    ${heading.date ? `<div class="date">${esc(heading.date)}</div>` : ""}
+    <div class="notes">♪ ♫ ♪</div>
+    <div class="pieces">${piecesHtml}
+    </div>
+    <div class="closing">♫</div>
+  </div></div></div></div>
+<script>${fitScript(nudgeSteps)}</script>
 </body>
 </html>`;
+}
+
+// ── Measuring auto-fit from the app ─────────────────────────
+//
+// The dialog needs the auto-fit scale to label the nudge ("85%") and to
+// know when minus reaches the floor. It loads the same document into a
+// hidden, page-sized iframe and reads what the in-page script measured —
+// same engine, same bundled font, so the same answer the print window
+// will reach. Resolves null if the measurement doesn't arrive.
+export function measureProgramAutoFit(html, timeoutMs = 5000) {
+  return new Promise(resolve => {
+    if (typeof document === "undefined") { resolve(null); return; }
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    Object.assign(frame.style, {
+      position: "fixed", left: "-10000px", top: "0",
+      width: "210mm", height: "297mm", border: "0", visibility: "hidden",
+    });
+    const started = Date.now();
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      frame.remove();
+      resolve(v);
+    };
+    const poll = () => {
+      if (done) return;
+      const fit = frame.contentWindow && frame.contentWindow.__programFit;
+      if (fit) { finish(fit.autoFit); return; }
+      if (Date.now() - started > timeoutMs) { finish(null); return; }
+      setTimeout(poll, 50);
+    };
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
+    poll();
+  });
 }
