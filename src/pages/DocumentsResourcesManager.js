@@ -1152,15 +1152,9 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
             </div>
           )}
 
-          {documents.length === 0 ? (
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "60px 20px", gap: 12 }}>
-              <FileText size={40} style={{ color: colors.textMuted, opacity: 0.5 }} />
-              <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>No documents yet</div>
-              <div style={{ fontSize: 13, color: colors.textMuted, textAlign: "center", maxWidth: 380 }}>Store links to important documents like insurance, WWCC certificates and licensing agreements.</div>
-              <Btn onClick={addDocument} style={{ marginTop: 4 }}>+ Add Document</Btn>
-            </div>
-          ) : (
-            /* Finder-style three-pane library: folder sidebar / list / detail. */
+          {/* Finder-style three-pane library: folder sidebar / list / detail.
+              Shown even with no documents, so the Invoices folder (and the
+              Dashboard invoice chip landing on it) still works. */}
             <div style={{ display: "grid", gridTemplateColumns: "224px minmax(0, 1fr) 332px", alignItems: "stretch", border: `1px solid ${colors.border}`, borderRadius: 12, overflow: "hidden", background: colors.cardBg }}>
 
               {/* ── LEFT: folder sidebar ── */}
@@ -1277,7 +1271,14 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
                 )}
               </div>
 
-              {dSelectedFolder.dim === "invoices" ? <TeacherInvoicesPane teachers={teachers} termBreaks={termBreaks} selection={invoiceSelection} colors={colors} /> : <>
+              {dSelectedFolder.dim === "invoices" ? <TeacherInvoicesPane teachers={teachers} termBreaks={termBreaks} selection={invoiceSelection} colors={colors} /> : documents.length === 0 ? (
+              <div style={{ gridColumn: "2 / 4", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "60px 20px", gap: 12 }}>
+                <FileText size={40} style={{ color: colors.textMuted, opacity: 0.5 }} />
+                <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>No documents yet</div>
+                <div style={{ fontSize: 13, color: colors.textMuted, textAlign: "center", maxWidth: 380 }}>Store links to important documents like insurance, WWCC certificates and licensing agreements.</div>
+                <Btn onClick={addDocument} style={{ marginTop: 4 }}>+ Add Document</Btn>
+              </div>
+              ) : <>
               {/* ── MIDDLE: compact document list ── */}
               <div style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRight: `1px solid ${colors.borderLight}` }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", padding: 10, borderBottom: `1px solid ${colors.borderLight}` }}>
@@ -1391,7 +1392,6 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
               </div>
               </>}
             </div>
-          )}
 
           {/* Folder right-click context menu (overlay closes on outside click) */}
           {dFolderMenu && (
