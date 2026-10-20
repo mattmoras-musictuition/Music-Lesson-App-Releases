@@ -9,7 +9,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FileText, Loader } from "lucide-react";
 import PdfPreviewModal from "./PdfPreviewModal";
-import { shapeInvoiceRows } from "../data/teacherInvoices";
+import { invoicePaneModel } from "../data/invoiceFolders";
 import { subscribeSentInvoices, refreshSentInvoices, fetchInvoicePdf, markInvoiceSeen } from "../utils/teacherInvoicesDB";
 
 export function TeacherInvoicesPane({ teachers, colors }) {
@@ -30,8 +30,7 @@ export function TeacherInvoicesPane({ teachers, colors }) {
   // A load that failed before we subscribed leaves rows null — try once here.
   useEffect(() => { if (rows === null) retry(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const shaped = useMemo(() => shapeInvoiceRows(rows, teachers), [rows, teachers]);
-  const newCount = shaped.filter(r => r.isNew).length;
+  const { rows: shaped, newCount } = useMemo(() => invoicePaneModel(rows, teachers), [rows, teachers]);
 
   const open = async (r) => {
     if (openingId) return;
