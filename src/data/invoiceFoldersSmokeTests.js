@@ -40,45 +40,45 @@ export const LIVE_TERM_BREAKS = [
   { id: "tb4", type: "term_break", date: "2026-12-19", endDate: "2027-01-26" },
 ];
 const NOW = new Date("2026-10-20T10:00:00");
-const LIVE_TEACHERS = [{ id: "t_r", name: "Rauzah" }, { id: "t_p", name: "Philip" }, { id: "t_x", name: "Xandri" }];
+const LIVE_TEACHERS = [{ id: "t_p", name: "Philip Thomas" }, { id: "t_m", name: "Matt Moras" }, { id: "t_r", name: "Rauzah Hamzah" }];
 
-// 25 sent invoices shaped like the live rows: the first 11 (sent 3 May to
-// 26 Jun) have no linked hours, so they file by period_start; the rest carry
-// their linked hours as day_slips: [{ slip_date }] (the list query's embed).
-// Dates are reconstructed, not copied from live data.
+// The 25 live sent invoices (owner query, 20 Oct 2026), in sent order: real
+// teachers, invoice numbers, sent dates, period starts and earliest linked
+// hours (null = no linked slips). Ids, times of day, amounts and seen
+// stamps are synthetic; a row's linked hours are its earliest date only.
 export function liveShapedInvoiceRows() {
-  const inv = (n, teacher, ps, pe, sent, slips, extra) => ({
-    id: "inv" + String(n).padStart(2, "0"), teacher_id: teacher, period_start: ps, period_end: pe, status: "sent",
-    hourly_rate: 50, total_hours: 10, total_amount: 500, submitted_at: sent + "T08:00:00Z",
-    invoice_number: n >= 22 ? "INV-00" + String(n - 20).padStart(2, "0") : null, admin_seen_at: n >= 24 ? null : sent + "T09:00:00Z",
-    ...(slips ? { day_slips: slips.map(d => ({ slip_date: d })) } : { day_slips: [] }), ...extra,
+  const inv = (n, teacher, number, sent, ps, earliest) => ({
+    id: "inv" + String(n).padStart(2, "0"), teacher_id: teacher, period_start: ps, period_end: null, status: "sent",
+    hourly_rate: 50, total_hours: 10, total_amount: 500, submitted_at: `${sent}T02:${String(n).padStart(2, "0")}:00Z`,
+    invoice_number: number, admin_seen_at: n >= 24 ? null : `${sent}T09:00:00Z`,
+    day_slips: earliest ? [{ slip_date: earliest }] : [],
   });
   return [
-    inv(1, "t_r", "2026-04-20", "2026-05-01", "2026-05-03"),
-    inv(2, "t_p", "2026-04-20", "2026-05-01", "2026-05-04"),
-    inv(3, "t_r", "2026-05-04", "2026-05-15", "2026-05-17"),
-    inv(4, "t_x", "2026-04-27", "2026-05-15", "2026-05-18"),
-    inv(5, "t_p", "2026-05-04", "2026-05-15", "2026-05-18"),
-    inv(6, "t_r", "2026-05-18", "2026-05-29", "2026-05-31"),
-    inv(7, "t_p", "2026-05-18", "2026-05-29", "2026-06-01"),
-    inv(8, "t_x", "2026-05-18", "2026-06-12", "2026-06-13"),
-    inv(9, "t_r", "2026-06-01", "2026-06-12", "2026-06-14"),
-    inv(10, "t_p", "2026-06-01", "2026-06-12", "2026-06-15"),
-    inv(11, "t_r", "2026-06-15", "2026-06-26", "2026-06-26"),
-    inv(12, "t_p", "2026-06-15", "2026-06-26", "2026-06-28", ["2026-06-22", "2026-06-15", "2026-06-17"]),
-    inv(13, "t_x", "2026-06-15", "2026-07-10", "2026-07-11", ["2026-06-30", "2026-06-16"]),
-    inv(14, "t_r", "2026-07-13", "2026-07-24", "2026-07-26", ["2026-07-13", "2026-07-16", "2026-07-23"]),
-    inv(15, "t_p", "2026-07-13", "2026-07-24", "2026-07-27", ["2026-07-14", "2026-07-21"]),
-    inv(16, "t_r", "2026-07-27", "2026-08-07", "2026-08-09", ["2026-07-27", "2026-08-03"]),
-    inv(17, "t_x", "2026-07-13", "2026-08-07", "2026-08-08", ["2026-07-15", "2026-08-05"]),
-    inv(18, "t_p", "2026-07-27", "2026-08-07", "2026-08-10", ["2026-07-28"]),
-    inv(19, "t_r", "2026-08-10", "2026-08-21", "2026-08-23", ["2026-08-10", "2026-08-17"]),
-    inv(20, "t_p", "2026-08-10", "2026-08-21", "2026-08-24", ["2026-08-11"]),
-    inv(21, "t_r", "2026-08-24", "2026-09-04", "2026-09-06", ["2026-08-24", "2026-08-31"]),
-    inv(22, "t_x", "2026-08-10", "2026-09-18", "2026-09-19", ["2026-08-12", "2026-09-16"]),
-    inv(23, "t_r", "2026-09-07", "2026-09-18", "2026-09-20", ["2026-09-07", "2026-09-14"]),
-    inv(24, "t_p", "2026-09-21", "2026-10-02", "2026-10-04", ["2026-09-23", "2026-09-30"]),
-    inv(25, "t_r", "2026-10-05", "2026-10-16", "2026-10-18", ["2026-10-05", "2026-10-12"]),
+    inv(1, "t_p", null, "2026-05-03", "2026-04-26", null),
+    inv(2, "t_m", null, "2026-05-17", "2026-05-10", null),
+    inv(3, "t_p", null, "2026-05-18", "2026-05-10", null),
+    inv(4, "t_r", null, "2026-05-20", "2026-05-10", null),
+    inv(5, "t_p", null, "2026-05-29", "2026-05-24", null),
+    inv(6, "t_r", null, "2026-06-01", "2026-05-24", null),
+    inv(7, "t_r", null, "2026-06-13", "2026-06-07", null),
+    inv(8, "t_p", null, "2026-06-14", "2026-06-07", null),
+    inv(9, "t_m", null, "2026-06-19", "2026-06-07", null),
+    inv(10, "t_r", null, "2026-06-19", "2026-06-07", null),
+    inv(11, "t_p", null, "2026-06-26", "2026-06-21", null),
+    inv(12, "t_r", null, "2026-06-27", "2026-06-21", "2026-06-22"),
+    inv(13, "t_r", null, "2026-07-17", "2026-07-05", "2026-07-13"),
+    inv(14, "t_r", null, "2026-07-24", "2026-07-19", "2026-07-20"),
+    inv(15, "t_p", null, "2026-07-30", "2026-07-19", "2026-07-13"),
+    inv(16, "t_r", null, "2026-08-07", "2026-08-02", "2026-07-28"),
+    inv(17, "t_p", null, "2026-08-18", "2026-08-16", "2026-08-10"),
+    inv(18, "t_r", null, "2026-08-23", "2026-08-16", "2026-08-10"),
+    inv(19, "t_p", null, "2026-09-01", "2026-08-30", "2026-08-24"),
+    inv(20, "t_r", null, "2026-09-04", "2026-08-30", "2026-08-24"),
+    inv(21, "t_p", null, "2026-09-16", "2026-09-13", "2026-09-06"),
+    inv(22, "t_r", null, "2026-09-18", "2026-09-13", "2026-09-07"),
+    inv(23, "t_r", "INV-0012", "2026-10-15", "2026-10-11", "2026-10-05"),
+    inv(24, "t_r", "INV-0013", "2026-10-15", "2026-10-11", "2026-10-12"),
+    inv(25, "t_p", "INV-0010", "2026-10-15", "2026-10-11", "2026-10-05"),
   ];
 }
 
@@ -122,33 +122,30 @@ export function runInvoiceFolderTests(assert) {
   const shaped = shapeInvoiceRows(rows, LIVE_TEACHERS);
   const tree = groupInvoiceFolders(shaped, LIVE_TERM_BREAKS, NOW);
 
-  // The 25 live-shaped rows: where each one lands.
+  // The 25 live rows: where each one lands (owner's expected folders).
   const where = {};
   for (const t of tree.terms) for (const f of t.folders) for (const id of f.ids) where[id] = `${t.label} · ${f.label}`;
-  const T2 = "Term 2 2026 · ", T3 = "Term 3 2026 · ";
-  assert("invoice folders: each live-shaped invoice's folder", rows.map(r => [r.id, where[r.id]]), [
-    ["inv01", T2 + "Weeks 1–2 · 20 Apr–3 May"], ["inv02", T2 + "Weeks 1–2 · 20 Apr–3 May"],
-    ["inv03", T2 + "Weeks 3–4 · 4–17 May"], ["inv04", T2 + "Weeks 1–2 · 20 Apr–3 May"],
-    ["inv05", T2 + "Weeks 3–4 · 4–17 May"], ["inv06", T2 + "Weeks 5–6 · 18–31 May"],
-    ["inv07", T2 + "Weeks 5–6 · 18–31 May"], ["inv08", T2 + "Weeks 5–6 · 18–31 May"],
-    ["inv09", T2 + "Weeks 7–8 · 1–14 Jun"], ["inv10", T2 + "Weeks 7–8 · 1–14 Jun"],
-    ["inv11", T2 + "Weeks 9–10 · 15–26 Jun"], ["inv12", T2 + "Weeks 9–10 · 15–26 Jun"],
-    ["inv13", T2 + "Weeks 9–10 · 15–26 Jun"], ["inv14", T3 + "Weeks 1–2 · 13–26 Jul"],
-    ["inv15", T3 + "Weeks 1–2 · 13–26 Jul"], ["inv16", T3 + "Weeks 3–4 · 27 Jul–9 Aug"],
-    ["inv17", T3 + "Weeks 1–2 · 13–26 Jul"], ["inv18", T3 + "Weeks 3–4 · 27 Jul–9 Aug"],
-    ["inv19", T3 + "Weeks 5–6 · 10–23 Aug"], ["inv20", T3 + "Weeks 5–6 · 10–23 Aug"],
-    ["inv21", T3 + "Weeks 7–8 · 24 Aug–6 Sep"], ["inv22", T3 + "Weeks 5–6 · 10–23 Aug"],
-    ["inv23", T3 + "Weeks 9–10 · 7–18 Sep"], ["inv24", T3 + "Holidays · 19 Sep–4 Oct"],
-    ["inv25", "Term 4 2026 · Weeks 1–2 · 5–18 Oct"],
+  const T2 = "Term 2 2026 · ", T3 = "Term 3 2026 · ", T4 = "Term 4 2026 · ";
+  const W = { t2w1: T2 + "Weeks 1–2 · 20 Apr–3 May", t2w3: T2 + "Weeks 3–4 · 4–17 May", t2w5: T2 + "Weeks 5–6 · 18–31 May", t2w7: T2 + "Weeks 7–8 · 1–14 Jun", t2w9: T2 + "Weeks 9–10 · 15–26 Jun",
+    t3w1: T3 + "Weeks 1–2 · 13–26 Jul", t3w3: T3 + "Weeks 3–4 · 27 Jul–9 Aug", t3w5: T3 + "Weeks 5–6 · 10–23 Aug", t3w7: T3 + "Weeks 7–8 · 24 Aug–6 Sep", t3w9: T3 + "Weeks 9–10 · 7–18 Sep",
+    t4w1: T4 + "Weeks 1–2 · 5–18 Oct" };
+  assert("invoice folders: each live invoice's folder", rows.map(r => [r.id, where[r.id]]), [
+    ["inv01", W.t2w1], ["inv02", W.t2w3], ["inv03", W.t2w3], ["inv04", W.t2w3], ["inv05", W.t2w5],
+    ["inv06", W.t2w5], ["inv07", W.t2w7], ["inv08", W.t2w7], ["inv09", W.t2w7], ["inv10", W.t2w7],
+    ["inv11", W.t2w9], ["inv12", W.t2w9], ["inv13", W.t3w1], ["inv14", W.t3w1], ["inv15", W.t3w1],
+    ["inv16", W.t3w3], ["inv17", W.t3w5], ["inv18", W.t3w5], ["inv19", W.t3w7], ["inv20", W.t3w7],
+    // 6 Sep is the Sunday of T3 week 8; 7 Sep is the Monday of week 9.
+    ["inv21", W.t3w7], ["inv22", W.t3w9],
+    ["inv23", W.t4w1], ["inv24", W.t4w1], ["inv25", W.t4w1],
   ]);
-  // Sort order + counts: newest term first, weeks in order, Holidays last.
-  assert("invoice folders: live-shaped tree", treeSummary(tree), [
-    ["Term 4 2026", 1, [["Weeks 1–2 · 5–18 Oct", 1]]],
-    ["Term 3 2026", 11, [["Weeks 1–2 · 13–26 Jul", 3], ["Weeks 3–4 · 27 Jul–9 Aug", 2], ["Weeks 5–6 · 10–23 Aug", 3], ["Weeks 7–8 · 24 Aug–6 Sep", 1], ["Weeks 9–10 · 7–18 Sep", 1], ["Holidays · 19 Sep–4 Oct", 1]]],
-    ["Term 2 2026", 13, [["Weeks 1–2 · 20 Apr–3 May", 3], ["Weeks 3–4 · 4–17 May", 2], ["Weeks 5–6 · 18–31 May", 3], ["Weeks 7–8 · 1–14 Jun", 2], ["Weeks 9–10 · 15–26 Jun", 3]]],
+  // Sort order + counts: newest term first, weeks in order. No Holidays folder.
+  assert("invoice folders: live tree", treeSummary(tree), [
+    ["Term 4 2026", 3, [["Weeks 1–2 · 5–18 Oct", 3]]],
+    ["Term 3 2026", 10, [["Weeks 1–2 · 13–26 Jul", 3], ["Weeks 3–4 · 27 Jul–9 Aug", 1], ["Weeks 5–6 · 10–23 Aug", 2], ["Weeks 7–8 · 24 Aug–6 Sep", 3], ["Weeks 9–10 · 7–18 Sep", 1]]],
+    ["Term 2 2026", 12, [["Weeks 1–2 · 20 Apr–3 May", 1], ["Weeks 3–4 · 4–17 May", 3], ["Weeks 5–6 · 18–31 May", 2], ["Weeks 7–8 · 1–14 Jun", 4], ["Weeks 9–10 · 15–26 Jun", 2]]],
   ]);
   assert("invoice folders: counts add up, nothing unplaced", [tree.terms.reduce((n, t) => n + t.count, 0), tree.unplaced], [25, []]);
-  assert("invoice folders: invoices newest sent first inside a folder", tree.terms[1].folders[0].ids, ["inv17", "inv15", "inv14"]);
+  assert("invoice folders: invoices newest sent first inside a folder", tree.terms[1].folders[0].ids, ["inv15", "inv14", "inv13"]);
   assert("invoice folders: page tree = same grouping", invoiceFolderTree(rows, LIVE_TEACHERS, LIVE_TERM_BREAKS, NOW), tree);
 
   // Placement date: earliest linked hours; else period_start; else sent date.
@@ -180,14 +177,17 @@ export function runInvoiceFolderTests(assert) {
   // finished; from the Dashboard chip, also every term holding a new invoice.
   assert("invoice folders: current term open by default", defaultOpenTerms(tree, LIVE_TERM_BREAKS, NOW), ["2026-T4"]);
   assert("invoice folders: in the Sep holidays Term 3 opens", defaultOpenTerms(tree, LIVE_TERM_BREAKS, new Date("2026-09-25T10:00:00")), ["2026-T3"]);
-  assert("invoice folders: chip also opens terms with new invoices", defaultOpenTerms(tree, LIVE_TERM_BREAKS, NOW, ["inv24", "inv25"]), ["2026-T4", "2026-T3"]);
+  assert("invoice folders: chip also opens terms with new invoices", defaultOpenTerms(tree, LIVE_TERM_BREAKS, NOW, ["inv22", "inv25"]), ["2026-T4", "2026-T3"]);
   assert("invoice folders: no tree yet -> nothing open", defaultOpenTerms(null, LIVE_TERM_BREAKS, NOW), []);
 
   // The pane lists only the selected folder.
   const pane = (selection) => { const m = invoicePaneModel(rows, LIVE_TEACHERS, { termBreaks: LIVE_TERM_BREAKS, now: NOW, selection }); return [m.rows.map(r => r.id), m.newCount, m.title]; };
-  assert("invoice folders: pane shows one fortnight", pane(folderSelection("2026-T3|W1")), [["inv17", "inv15", "inv14"], 0, "Term 3 2026 · Weeks 1–2 · 13–26 Jul"]);
-  assert("invoice folders: pane shows one term", pane(termSelection("2026-T4")), [["inv25"], 1, "Term 4 2026"]);
-  assert("invoice folders: pane Holidays folder", pane(folderSelection("2026-T3|H")), [["inv24"], 1, "Term 3 2026 · Holidays · 19 Sep–4 Oct"]);
+  assert("invoice folders: pane shows one fortnight", pane(folderSelection("2026-T3|W1")), [["inv15", "inv14", "inv13"], 0, "Term 3 2026 · Weeks 1–2 · 13–26 Jul"]);
+  assert("invoice folders: pane shows one term", pane(termSelection("2026-T4")), [["inv25", "inv24", "inv23"], 2, "Term 4 2026"]);
+  const withHoliday = [...rows, { ...rows[24], id: "hol1", day_slips: [{ slip_date: "2026-09-23" }], admin_seen_at: null }];
+  const hol = invoicePaneModel(withHoliday, LIVE_TEACHERS, { termBreaks: LIVE_TERM_BREAKS, now: NOW, selection: folderSelection("2026-T3|H") });
+  assert("invoice folders: pane Holidays folder", [hol.rows.map(r => r.id), hol.newCount, hol.title], [["hol1"], 1, "Term 3 2026 · Holidays · 19 Sep–4 Oct"]);
+  assert("invoice folders: live rows have no Holidays folder", pane(folderSelection("2026-T3|H"))[0].length, 25);
   const all = pane(null), gone = pane(folderSelection("2025-T9|W1"));
   assert("invoice folders: Invoices itself / a vanished folder show all", [all[0].length, all[1], all[2], gone[0].length, gone[2]], [25, 2, "", 25, ""]);
 }
