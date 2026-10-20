@@ -24,7 +24,7 @@ import { runBandDisplayCharacterizationTests, runBandDisplaySessionTests } from 
 import { runWeeklyPresenceTests } from "./weeklyPresenceSmokeTests";
 import { runDashboardAlertTests } from "./dashboardAlertsSmokeTests";
 import { runTeacherInvoiceTests, runTeacherInvoiceChipTests } from "./teacherInvoicesSmokeTests";
-import { runInvoicePaneFlatTests } from "./invoiceFoldersSmokeTests";
+import { runInvoicePaneFlatTests, runInvoiceWeekRuleTests, runInvoiceFolderTests } from "./invoiceFoldersSmokeTests";
 import { runBandsSyncCharacterizationTests } from "./bandsSyncSmokeTests";
 import { runBandLedgerCharacterizationTests, runBandLedgerDisplacementTests, runBandLedgerSaveSweepTests, runBandLedgerRestoreTests } from "./bandLedgerSmokeTests";
 import { runBandAttendanceCharacterizationTests, runBandAttendanceStampTests, runBandAttendanceSuggestionTests, runBandAttendanceDashboardTests, runBandAttendanceMissEditTests } from "./bandAttendanceSmokeTests";
@@ -386,6 +386,8 @@ export function runSmokeTests(logErrorFn) {
   runTeacherInvoiceTests(assert);
   runTeacherInvoiceChipTests(assert);
   runInvoicePaneFlatTests(assert);
+  runInvoiceWeekRuleTests(assert);
+  runInvoiceFolderTests(assert);
 
   // ── Bands sync (v2.41.2) ──
   runBandsSyncCharacterizationTests(assert);

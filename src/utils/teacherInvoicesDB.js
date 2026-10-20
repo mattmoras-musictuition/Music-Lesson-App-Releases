@@ -15,6 +15,9 @@
 import { supabase } from "../supabaseClient";
 
 const LIST_COLUMNS = "id, teacher_id, period_start, period_end, status, hourly_rate, total_hours, total_amount, submitted_at, invoice_number, admin_seen_at";
+// Plus each invoice's linked hours dates (day_slips.invoice_id FK), which
+// decide its term / fortnight folder. Read-only embed; no slip is changed.
+const LIST_WITH_SLIP_DATES = LIST_COLUMNS + ", day_slips(slip_date)";
 
 let cache = null;            // last loaded sent rows, or null before first load
 const listeners = new Set();
@@ -26,14 +29,21 @@ export function subscribeSentInvoices(fn) {
   return () => listeners.delete(fn);
 }
 
-// Load sent invoices (no PDFs), newest first. Throws on failure; the shared
-// copy is left as it was.
+const listSent = (columns) => supabase
+  .from("teacher_invoices")
+  .select(columns)
+  .eq("status", "sent")
+  .order("submitted_at", { ascending: false });
+
+// Load sent invoices (no PDFs), newest first, with their linked hours dates.
+// If the hours embed is refused, the plain list still loads (invoices then
+// file by period_start). Throws on failure; the shared copy is left as it was.
 export async function refreshSentInvoices() {
-  const { data, error } = await supabase
-    .from("teacher_invoices")
-    .select(LIST_COLUMNS)
-    .eq("status", "sent")
-    .order("submitted_at", { ascending: false });
+  let { data, error } = await listSent(LIST_WITH_SLIP_DATES);
+  if (error) {
+    console.warn("Invoices: hours dates unavailable, filing by period", error.message);
+    ({ data, error } = await listSent(LIST_COLUMNS));
+  }
   if (error) throw new Error(error.message);
   cache = data || [];
   emit();

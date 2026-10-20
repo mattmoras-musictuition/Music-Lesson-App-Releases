@@ -46,6 +46,20 @@ export function invoiceSentLabel(ts) {
   return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
 
+const localDateStr = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// The date an invoice is filed under (YYYY-MM-DD): its earliest linked hours
+// entry (day_slips.slip_date, listed as row.day_slips); with no linked hours,
+// period_start; with neither, the local date it was sent. "" when none.
+export function invoicePlacementDate(r) {
+  const slipDates = (r?.day_slips || []).map(s => s && s.slip_date).filter(Boolean).sort();
+  if (slipDates.length) return String(slipDates[0]).slice(0, 10);
+  if (r?.period_start) return String(r.period_start).slice(0, 10);
+  const sent = r?.submitted_at ? new Date(r.submitted_at) : null;
+  return sent && !isNaN(sent) ? localDateStr(sent) : "";
+}
+
 /**
  * The Invoices folder's rows: sent only, newest sent first.
  * @param {Array} rows      teacher_invoices rows (any status; drafts dropped)
@@ -66,5 +80,6 @@ export function shapeInvoiceRows(rows, teachers) {
       sentLabel: invoiceSentLabel(r.submitted_at),
       number: r.invoice_number || "",
       isNew: !r.admin_seen_at,
+      placementDate: invoicePlacementDate(r),
     }));
 }

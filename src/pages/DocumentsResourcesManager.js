@@ -13,6 +13,8 @@ import { PageTitle, NavButtons, Btn, PAGE_COLORS } from "../components/ui/Shared
 import { LinkBrowser } from "../components/LinkBrowser";
 import { TeacherInvoicesPane } from "../components/TeacherInvoicesPane";
 import { refreshSentInvoices, subscribeSentInvoices, consumeInvoicesFolderRequest } from "../utils/teacherInvoicesDB";
+import { invoiceFolderTree, findInvoiceFolder, defaultOpenTerms, termSelection, folderSelection } from "../data/invoiceFolders";
+import { unseenInvoiceIds } from "../data/teacherInvoices";
 // Session 96: storage helpers — resources-public + documents-private buckets.
 // uploadToBucket handles the upload and returns a storagePath (+ publicUrl
 // for public bucket). signedUrlFor generates a fresh short-lived URL for
@@ -90,7 +92,7 @@ function ExpiryBadge({ dateStr }) {
   );
 }
 
-export function DocumentsResourcesManager({ resources, setResources, documents, setDocuments, schools, teachers, notify, resetKey, viewState, setViewState, goBack, goForward, historyCursor, pageHistory }) {
+export function DocumentsResourcesManager({ resources, setResources, documents, setDocuments, schools, teachers, termBreaks, notify, resetKey, viewState, setViewState, goBack, goForward, historyCursor, pageHistory }) {
   const { colors } = useTheme();
   const [section, setSection] = useState("resources");
   const [browserLink, setBrowserLink] = useState(null);
@@ -192,12 +194,29 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
   // overrides. Opening this page refreshes the shared copy, which also
   // refreshes the Dashboard's "new invoices" chip. The Dashboard chip asks
   // for this folder to open on arrival.
-  const [invoiceCount, setInvoiceCount] = useState(null);
+  //
+  // Inside it: "Term N YYYY" > fortnight folders (data/invoiceFolders.js),
+  // computed from the rows on every render. dSelectedFolder.value is null for
+  // all invoices, or a term / folder selection. The current term starts open;
+  // arriving from the chip also opens every term holding a new invoice.
+  const [invoiceRows, setInvoiceRows] = useState(null);
+  const [invoicesOpen, setInvoicesOpen] = useState(true);
+  const [invoiceTermsOpen, setInvoiceTermsOpen] = useState(null);   // term keys; null until first tree
+  const invoicesFromChip = useRef(false);
   useEffect(() => {
-    if (consumeInvoicesFolderRequest()) { setSection("documents"); setDSelectedFolder({ dim: "invoices", value: null }); }
+    if (consumeInvoicesFolderRequest()) { invoicesFromChip.current = true; setSection("documents"); setDSelectedFolder({ dim: "invoices", value: null }); }
     refreshSentInvoices().catch(e => console.error("Invoices load failed", e));
-    return subscribeSentInvoices(rows => setInvoiceCount(rows.length));
+    return subscribeSentInvoices(setInvoiceRows);
   }, []);
+  const invoiceCount = invoiceRows ? invoiceRows.length : null;
+  const invoiceTree = useMemo(() => (invoiceRows ? invoiceFolderTree(invoiceRows, teachers, termBreaks) : null), [invoiceRows, teachers, termBreaks]);
+  useEffect(() => {
+    if (!invoiceTree || invoiceTermsOpen !== null) return;
+    setInvoiceTermsOpen(defaultOpenTerms(invoiceTree, termBreaks, new Date(), invoicesFromChip.current ? unseenInvoiceIds(invoiceRows) : null));
+  }, [invoiceTree, invoiceTermsOpen, termBreaks, invoiceRows]);
+  const toggleInvoiceTerm = (key) => setInvoiceTermsOpen(open => ((open || []).includes(key) ? open.filter(k => k !== key) : [...(open || []), key]));
+  const selectInvoices = (value) => { setDActiveCustomId(null); setDSelectedFolder({ dim: "invoices", value }); };
+  const invoiceSelection = dSelectedFolder.dim === "invoices" && findInvoiceFolder(invoiceTree, dSelectedFolder.value) ? dSelectedFolder.value : null;
 
   useEffect(() => {
     setREditId(null); setREditForm(null);
@@ -1151,8 +1170,28 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
                   onClick={() => setDSelectedFolder({ dim: "all", value: null })} colors={colors} />
                 {/* Fixed folder — not a custom view; no rename, hide or delete. */}
                 <FolderRow icon={Folder} label="Invoices" count={invoiceCount ?? undefined}
-                  selected={!dActiveCustomId && dSelectedFolder.dim === "invoices"}
-                  onClick={() => { setDActiveCustomId(null); setDSelectedFolder({ dim: "invoices", value: null }); }} colors={colors} />
+                  selected={!dActiveCustomId && dSelectedFolder.dim === "invoices" && !invoiceSelection}
+                  hasChildren={!!invoiceTree?.terms.length} expanded={invoicesOpen} onToggleExpand={() => setInvoicesOpen(o => !o)}
+                  onClick={() => selectInvoices(null)} colors={colors} />
+                {invoicesOpen && invoiceTree?.terms.map(t => {
+                  const open = (invoiceTermsOpen || []).includes(t.key);
+                  return (
+                    <React.Fragment key={"inv:" + t.key}>
+                      <FolderRow icon={Folder} label={t.label} count={t.count} indent={1}
+                        hasChildren expanded={open} onToggleExpand={() => toggleInvoiceTerm(t.key)}
+                        selected={!dActiveCustomId && invoiceSelection === termSelection(t.key)}
+                        onClick={() => selectInvoices(termSelection(t.key))} colors={colors} />
+                      {/* Labels wrap only between "Weeks 1–2 ·" and the dates. */}
+                      {open && t.folders.map(f => (
+                        <FolderRow key={"inv:" + f.key} icon={Folder} count={f.count} indent={2} wrapLabel tooltip={f.label}
+                          label={f.label.split(" · ").map(p => p.replace(/ /g, "\u00a0")).join(" · ")}
+                          hasChildren={false} onToggleExpand={() => {}}
+                          selected={!dActiveCustomId && invoiceSelection === folderSelection(f.key)}
+                          onClick={() => selectInvoices(folderSelection(f.key))} colors={colors} />
+                      ))}
+                    </React.Fragment>
+                  );
+                })}
 
                 {/* Custom saved views — "Save current view" plus any saved folders. */}
                 <SidebarGroupLabel colors={colors}>Custom</SidebarGroupLabel>
@@ -1238,7 +1277,7 @@ export function DocumentsResourcesManager({ resources, setResources, documents, 
                 )}
               </div>
 
-              {dSelectedFolder.dim === "invoices" ? <TeacherInvoicesPane teachers={teachers} colors={colors} /> : <>
+              {dSelectedFolder.dim === "invoices" ? <TeacherInvoicesPane teachers={teachers} termBreaks={termBreaks} selection={invoiceSelection} colors={colors} /> : <>
               {/* ── MIDDLE: compact document list ── */}
               <div style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRight: `1px solid ${colors.borderLight}` }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", padding: 10, borderBottom: `1px solid ${colors.borderLight}` }}>
@@ -1495,7 +1534,7 @@ function SidebarGroupLabel({ children, colors }) {
 // Renders a clickable folder with an optional count. When `renaming` is set it
 // becomes an inline alias editor (commit on Enter/blur, cancel on Escape).
 // `greyed` is used for hidden folders revealed by "Show hidden folders".
-function FolderRow({ icon: Icon, label, count, selected, greyed, aliased, tinted, showChevron, lightSelect, indent = 0, onClick, onDoubleClick, onContextMenu, renaming, renameDraft, setRenameDraft, onCommitRename, onCancelRename, hasChildren, expanded, onToggleExpand, droppable, dropActive, onDragOver, onDragLeave, onDrop, colors }) {
+function FolderRow({ icon: Icon, label, count, selected, greyed, aliased, tinted, showChevron, lightSelect, indent = 0, wrapLabel, tooltip, onClick, onDoubleClick, onContextMenu, renaming, renameDraft, setRenameDraft, onCommitRename, onCancelRename, hasChildren, expanded, onToggleExpand, droppable, dropActive, onDragOver, onDragLeave, onDrop, colors }) {
   const [hover, setHover] = useState(false);
   if (renaming) {
     return (
@@ -1541,11 +1580,11 @@ function FolderRow({ icon: Icon, label, count, selected, greyed, aliased, tinted
       onDragOver={droppable ? onDragOver : undefined}
       onDragLeave={droppable ? onDragLeave : undefined}
       onDrop={droppable ? onDrop : undefined}
-      title={aliased ? "Renamed folder (label only)" : undefined}
+      title={aliased ? "Renamed folder (label only)" : tooltip}
       style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", paddingLeft: 8 + indent * 14, borderRadius: 7, cursor: "pointer", background: dropActive ? colors.accentLight : bg, boxShadow, opacity: greyed ? 0.55 : 1, userSelect: "none" }}>
       {disclosure}
       <Icon size={15} style={{ flexShrink: 0, color: iconColor }} />
-      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: selected ? 600 : 500, color: fg, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: selected ? 600 : 500, color: fg, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: wrapLabel ? "normal" : "nowrap", lineHeight: wrapLabel ? 1.3 : undefined }}>{label}</span>
       {typeof count === "number" && <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: onNavy ? colors.white : colors.textMuted, opacity: onNavy ? 0.85 : 1 }}>{count}</span>}
       {showChevron && <ChevronRight size={14} style={{ flexShrink: 0, color: onNavy ? colors.white : colors.textMuted }} />}
     </div>

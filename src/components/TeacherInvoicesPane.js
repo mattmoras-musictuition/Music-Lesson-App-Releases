@@ -1,8 +1,9 @@
 // ============================================================
 // TeacherInvoicesPane — the Documents > Invoices folder's content: sent
-// teacher invoices, newest first, unseen ones marked New. Clicking one fetches
-// its PDF into PdfPreviewModal and marks it seen; a failed fetch shows a plain
-// message and marks nothing. Reads/writes teacher_invoices only (never the
+// teacher invoices, newest first, unseen ones marked New. With a term or
+// fortnight folder selected in the sidebar, only that folder's invoices.
+// Clicking one fetches its PDF into PdfPreviewModal and marks it seen; a
+// failed fetch shows a plain message and marks nothing. Reads/writes teacher_invoices only (never the
 // documents table, mt-documents or document_folder_overrides).
 // ============================================================
 
@@ -12,7 +13,7 @@ import PdfPreviewModal from "./PdfPreviewModal";
 import { invoicePaneModel } from "../data/invoiceFolders";
 import { subscribeSentInvoices, refreshSentInvoices, fetchInvoicePdf, markInvoiceSeen } from "../utils/teacherInvoicesDB";
 
-export function TeacherInvoicesPane({ teachers, colors }) {
+export function TeacherInvoicesPane({ teachers, termBreaks, selection, colors }) {
   const [rows, setRows] = useState(null);         // raw sent rows, null until loaded
   const [loadError, setLoadError] = useState(null);
   const [openingId, setOpeningId] = useState(null);
@@ -30,7 +31,7 @@ export function TeacherInvoicesPane({ teachers, colors }) {
   // A load that failed before we subscribed leaves rows null — try once here.
   useEffect(() => { if (rows === null) retry(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { rows: shaped, newCount } = useMemo(() => invoicePaneModel(rows, teachers), [rows, teachers]);
+  const { rows: shaped, newCount, title } = useMemo(() => invoicePaneModel(rows, teachers, { termBreaks, selection }), [rows, teachers, termBreaks, selection]);
 
   const open = async (r) => {
     if (openingId) return;
@@ -56,6 +57,7 @@ export function TeacherInvoicesPane({ teachers, colors }) {
     <div style={{ gridColumn: "2 / 4", minWidth: 0, display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: `1px solid ${colors.borderLight}` }}>
         <span style={{ fontSize: 14, fontWeight: 700, color: colors.text }}>Teacher invoices</span>
+        {title && <span style={{ fontSize: 12, fontWeight: 600, color: colors.textMuted, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>}
         {newCount > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: colors.accent }}>{newCount} new</span>}
       </div>
       {openError && (
