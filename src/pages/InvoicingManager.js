@@ -21,7 +21,7 @@ import { STORAGE_KEYS } from "../constants";
 import { enrolmentIdFor } from "../utils/enrolmentsDB";
 import { getEnrolmentTermDeductionMath, getGroupTermDeductionMath } from "../utils/tallyDerive";
 import { PageTitle, NavButtons, Btn } from "../components/ui/SharedUI";
-import { supabase } from "../supabaseClient";
+import { supabase, areWritesAllowed } from "../supabaseClient";
 import { fetchAllRows } from "../utils/supabasePaging";
 // Session 95: preferredFirstName — extracts "Jenny" from "Jennifer (Jenny) Smith",
 // else returns first word. Used in _invoiceMergeCtx so parent/student names in
@@ -828,6 +828,7 @@ export function InvoicingManager({
   // runs if the read of existing ids succeeded (on read error we skip the
   // delete and leave the table as-is).
   useEffect(() => {
+    if (!areWritesAllowed()) return; // app not fully loaded (v2.50.0)
     const timer = setTimeout(async () => {
       try {
         const sent = invoices.filter(i => i.status === "sent");

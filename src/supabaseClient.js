@@ -2,8 +2,11 @@
 // supabaseClient.js — Supabase client + dev-mode write-protection
 // ============================================================
 //
-// In production (NODE_ENV !== 'development') this file exports the
-// bare client returned by createClient — no Proxy, zero overhead.
+// v2.50.0 — in EVERY build the exported client sits behind a write gate
+// (utils/writeGate.js). It starts closed and is opened by App.js through
+// setWritesAllowed(true) only once every start-up collection has loaded
+// from Supabase. While closed, table writes, storage writes, rpc and
+// functions.invoke return { data: null, error } without reaching Supabase.
 //
 // In development it exports the same client wrapped in a Proxy that
 // intercepts known write surfaces and replaces them with no-ops that
@@ -40,6 +43,7 @@
 // ============================================================
 
 import { createClient } from '@supabase/supabase-js';
+import { gateWrites } from './utils/writeGate';
 
 const SUPABASE_URL = 'https://eoexqzxrdegyazglpzrv.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_t8NIXquR2txP16eigi37Jw_GszCNStY';
@@ -158,8 +162,16 @@ function wrapClient(client) {
 
 // ─── Export ────────────────────────────────────────────────────────────────
 
-export const supabase =
-  process.env.NODE_ENV === 'development' ? wrapClient(realClient) : realClient;
+let writesAllowed = false;
+export function setWritesAllowed(allowed) { writesAllowed = allowed === true; }
+export function areWritesAllowed() { return writesAllowed; }
+
+// The gate sits on top of the dev wrapper: closed → error, open → the dev
+// no-op (development) or the real write (production).
+export const supabase = gateWrites(
+  process.env.NODE_ENV === 'development' ? wrapClient(realClient) : realClient,
+  areWritesAllowed,
+);
 
 // Build a throwaway auth client that reuses the same URL + anon key but
 // NEVER persists a session. Used for admin-side teacher account creation:
@@ -170,11 +182,11 @@ export const supabase =
 // TeachersManager.createTeacherAccount). Running signUp on this isolated,
 // non-persisting client leaves the main client's admin session untouched.
 export function createIsolatedAuthClient() {
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+  return gateWrites(createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
-  });
+  }), areWritesAllowed, { includeAuth: true });
 }

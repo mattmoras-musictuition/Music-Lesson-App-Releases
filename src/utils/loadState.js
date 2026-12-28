@@ -46,3 +46,9 @@ export async function loadCollections(specs, { logError = () => {}, blockedReaso
 export function isFullyLoaded(status, requiredKeys) {
   return requiredKeys.length > 0 && requiredKeys.every(k => status?.[k] === LOADED);
 }
+
+// What the assistant's tools answer instead of running. null = go ahead.
+export function assistantRefusal(fullyLoaded) {
+  if (fullyLoaded) return null;
+  return "Refused: the app is not fully loaded — it couldn't reach the database when it started, so what it shows may be out of date and nothing can be saved. Nothing was changed. Do not retry; tell the user to quit and reopen the app once they are online.";
+}

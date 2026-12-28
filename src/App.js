@@ -13,10 +13,10 @@ import { colors as lightColors, darkColors, DAYS, STORAGE_KEYS, APP_VERSION, DAT
 import { ThemeProvider } from "./context/ThemeContext";
 
 // ── Auth & Supabase ──────────────────────────────────────────
-import { supabase } from "./supabaseClient";
+import { supabase, setWritesAllowed } from "./supabaseClient";
 import { fetchAllRows } from "./utils/supabasePaging";
 import { loadStartupData, REQUIRED_COLLECTIONS } from "./utils/startupLoad";
-import { isFullyLoaded, LOADED, FAILED } from "./utils/loadState";
+import { isFullyLoaded, assistantRefusal, LOADED, FAILED } from "./utils/loadState";
 import { LoginScreen } from "./pages/LoginScreen";
 import { syncSchoolsToSupabase } from "./utils/schoolsDB";
 import { syncTeachersToSupabase } from "./utils/teachersDB";
@@ -996,6 +996,8 @@ export default function MusicTimetableApp() {
   const storageReady = useRef(false);
   // v2.50.0 — true only once every start-up collection has loaded from
   // Supabase without an error (utils/loadState.js). Decided once per session.
+  // While false: the client refuses writes (supabaseClient.js) and every save
+  // effect below returns early, so nothing is sent, queued or cached.
   const fullyLoadedRef = useRef(false);
   const teacherActualsLoadRef = useRef(null); // Promise<"loaded" | "failed">
   const wttSyncDebounceRef = useRef(null); // debounce timer for weekly timetable Supabase sync
@@ -1014,6 +1016,8 @@ export default function MusicTimetableApp() {
   const wttSyncInflightRef = useRef(0);
   const wttMissingColumnNotifiedRef = useRef(false); // v2.49.3 — warn once per session
   const handleWeekCleared = (storageKey) => {
+    // Not fully loaded: a remembered clear would delete the row next session.
+    if (!fullyLoadedRef.current) return;
     wttClearedKeysRef.current.add(storageKey);
     wttServerDeletedRef.current.delete(storageKey);
     writePendingWeekDeletes([...readPendingWeekDeletes(), storageKey]);
@@ -1922,6 +1926,7 @@ export default function MusicTimetableApp() {
       const { values, status } = await loadStartupData({ userId, logError });
       status.teacherActuals = await teacherActualsLoadRef.current;
       fullyLoadedRef.current = isFullyLoaded(status, REQUIRED_COLLECTIONS);
+      setWritesAllowed(fullyLoadedRef.current);
       applyStartupDataRef.current(values);
       // Viewed lanes: localStorage only (cluster 8a — view-switching, no Supabase)
       setViewedLanes(await loadData(STORAGE_KEYS.viewedLanes, {}));
@@ -2045,7 +2050,7 @@ export default function MusicTimetableApp() {
   // This ensures a failed/empty storage read can never silently destroy saved data.
   // sessionUserId in deps ensures a resync fires when session becomes available.
   useEffect(() => {
-    if (!storageReady.current || schools.length === 0) return;
+    if (!storageReady.current || !fullyLoadedRef.current || schools.length === 0) return;
     // Keep localStorage as cache
     saveData(STORAGE_KEYS.schools, schools);
     saveData(STORAGE_KEYS.schoolsBak, schools);
@@ -2059,7 +2064,7 @@ export default function MusicTimetableApp() {
     }
   }, [schools, sessionUserId]);
   useEffect(() => {
-    if (!storageReady.current || students.length === 0) return;
+    if (!storageReady.current || !fullyLoadedRef.current || students.length === 0) return;
     saveStudents(students);
     if (sessionUserId && !isDev) {
       syncStudentsToSupabase(students, sessionUserId)
@@ -2070,7 +2075,7 @@ export default function MusicTimetableApp() {
     }
   }, [students, sessionUserId]);
   useEffect(() => {
-    if (!storageReady.current || enrolments.length === 0) return;
+    if (!storageReady.current || !fullyLoadedRef.current || enrolments.length === 0) return;
     saveData(STORAGE_KEYS.enrolments, enrolments);
     if (sessionUserId && !isDev) {
       syncEnrolmentsToSupabase(enrolments, sessionUserId)
@@ -2086,7 +2091,7 @@ export default function MusicTimetableApp() {
     saveData(STORAGE_KEYS.viewedLanes, viewedLanes);
   }, [viewedLanes]);
   useEffect(() => {
-    if (!storageReady.current || teachers.length === 0) return;
+    if (!storageReady.current || !fullyLoadedRef.current || teachers.length === 0) return;
     saveData(STORAGE_KEYS.teachers, teachers);
     if (sessionUserId && !isDev) {
       syncTeachersToSupabase(teachers, sessionUserId)
@@ -2096,14 +2101,14 @@ export default function MusicTimetableApp() {
       syncSkipCountRef.current++;
     }
   }, [teachers, sessionUserId]);
-  useEffect(() => { if (storageReady.current && specialists.length > 0) { saveData(STORAGE_KEYS.specialists, specialists); saveData(STORAGE_KEYS.specialistsBak, specialists); if (sessionUserId && !isDev) syncSpecialistsToSupabase(specialists, sessionUserId).catch(err => logError("Specialists Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Specialists — no Supabase session"); } }, [specialists, sessionUserId]);
-  useEffect(() => { if (storageReady.current && interruptions.length > 0) { saveData(STORAGE_KEYS.interruptions, interruptions); if (sessionUserId && !isDev) syncInterruptionsToSupabase(interruptions, sessionUserId).catch(err => logError("Interruptions Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Interruptions — no Supabase session"); } }, [interruptions, sessionUserId]);
-  useEffect(() => { if (storageReady.current) { saveData(STORAGE_KEYS.groups, groups); if (sessionUserId && !isDev) syncGroupsToSupabase(groups, sessionUserId).catch(err => logError("Groups Supabase sync failed", err.message)); else if (groups.length > 0 && !isDev) console.warn("[sync] Groups — no Supabase session"); } }, [groups, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current && specialists.length > 0) { saveData(STORAGE_KEYS.specialists, specialists); saveData(STORAGE_KEYS.specialistsBak, specialists); if (sessionUserId && !isDev) syncSpecialistsToSupabase(specialists, sessionUserId).catch(err => logError("Specialists Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Specialists — no Supabase session"); } }, [specialists, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current && interruptions.length > 0) { saveData(STORAGE_KEYS.interruptions, interruptions); if (sessionUserId && !isDev) syncInterruptionsToSupabase(interruptions, sessionUserId).catch(err => logError("Interruptions Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Interruptions — no Supabase session"); } }, [interruptions, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) { saveData(STORAGE_KEYS.groups, groups); if (sessionUserId && !isDev) syncGroupsToSupabase(groups, sessionUserId).catch(err => logError("Groups Supabase sync failed", err.message)); else if (groups.length > 0 && !isDev) console.warn("[sync] Groups — no Supabase session"); } }, [groups, sessionUserId]);
   // Bands are persisted PER ROW at each mutation (v2.41.2) — see writeBand /
   // handleSaveBand / handleDeleteBand. The old whole-list sync overwrote
   // teacher edits and swept rows it had not loaded. This effect only keeps
   // the localStorage cache fresh for offline load.
-  useEffect(() => { if (storageReady.current) { saveData(STORAGE_KEYS.bands, bands); } }, [bands]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) { saveData(STORAGE_KEYS.bands, bands); } }, [bands]);
   // In-flight band writes, so a refresh landing mid-write neither reverts an
   // edit nor resurrects a deleted band (reconcileBands). A save stays pending
   // if it fails, so the admin's edit isn't silently replaced by the server
@@ -2114,7 +2119,7 @@ export default function MusicTimetableApp() {
   const bandsWriteSeq = useRef(0);
   const bandsRefreshSeq = useRef(0);
   const writeBand = (band) => {
-    if (isDev) return;
+    if (isDev || !fullyLoadedRef.current) return;
     if (!sessionUserId) { console.warn("[sync] Bands — no Supabase session"); return; }
     bandsWriteSeq.current++;
     pendingBandSaves.current.set(band.id, band);
@@ -2125,7 +2130,7 @@ export default function MusicTimetableApp() {
   const handleSaveBand = (band, isNew) => { setBands(prev => applyBandSave(prev, band, isNew)); writeBand(band); };
   const handleDeleteBand = (id) => {
     setBands(prev => applyBandDelete(prev, id));
-    if (isDev) return;
+    if (isDev || !fullyLoadedRef.current) return;
     if (!sessionUserId) { console.warn("[sync] Bands — no Supabase session"); return; }
     bandsWriteSeq.current++;
     pendingBandSaves.current.delete(id);
@@ -2141,7 +2146,7 @@ export default function MusicTimetableApp() {
   // merge would discard local edits.
   const refreshBandsRef = useRef(null);
   refreshBandsRef.current = () => {
-    if (isDev || !sessionUserId || !storageReady.current) return;
+    if (isDev || !sessionUserId || !storageReady.current || !fullyLoadedRef.current) return;
     const refreshSeq = ++bandsRefreshSeq.current;
     const writeSeqAtStart = bandsWriteSeq.current;
     loadBandsFromSupabase()
@@ -2161,10 +2166,10 @@ export default function MusicTimetableApp() {
   // (see resourcesDB insert/update/delete); the old destructive whole-list
   // sync was removed so one app can't delete rows the other created. This
   // effect only keeps the localStorage cache fresh for offline load.
-  useEffect(() => { if (storageReady.current) { saveData(STORAGE_KEYS.resources, resources); } }, [resources]);
-  useEffect(() => { if (storageReady.current) { saveData(STORAGE_KEYS.documents, documents); if (sessionUserId && !isDev) syncDocumentsToSupabase(documents, sessionUserId).catch(err => logError("Documents Supabase sync failed", err.message)); else if (documents.length > 0 && !isDev) console.warn("[sync] Documents — no Supabase session"); } }, [documents, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) { saveData(STORAGE_KEYS.resources, resources); } }, [resources]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) { saveData(STORAGE_KEYS.documents, documents); if (sessionUserId && !isDev) syncDocumentsToSupabase(documents, sessionUserId).catch(err => logError("Documents Supabase sync failed", err.message)); else if (documents.length > 0 && !isDev) console.warn("[sync] Documents — no Supabase session"); } }, [documents, sessionUserId]);
   useEffect(() => {
-    if (!storageReady.current) return;
+    if (!storageReady.current || !fullyLoadedRef.current) return;
     saveData(STORAGE_KEYS.timetable, timetable);
     if (sessionUserId && !isDev) {
       syncTimetableToSupabase(timetable, sessionUserId)
@@ -2174,7 +2179,7 @@ export default function MusicTimetableApp() {
     }
   }, [timetable, sessionUserId]);
   useEffect(() => {
-    if (!storageReady.current) return;
+    if (!storageReady.current || !fullyLoadedRef.current) return;
     // Save WTT entries to the localStorage cache
     saveData(STORAGE_KEYS.weeklyTimetables, weeklyTimetables);
     // Debounce Supabase sync by 2s to avoid hammering on rapid local state changes.
@@ -2240,7 +2245,7 @@ export default function MusicTimetableApp() {
 
   // Spec 1 Commit 5.0 — one-shot WTT shape transform
   useEffect(() => {
-    if (!storageReady.current) return;
+    if (!storageReady.current || !fullyLoadedRef.current) return;
     if (localStorage.getItem("mt-migration-spec1c5-done")) return;
     if (Object.keys(weeklyTimetables || {}).length === 0) return;
     const result = runSpec1Commit5Transform({ weeklyTimetables });
@@ -2261,6 +2266,8 @@ export default function MusicTimetableApp() {
       // Skip the entire poll cycle if we have a write pending or in-flight —
       // prevents the poll from overwriting the admin's own unsaved changes
       if (wttPendingWriteRef.current) return;
+      // Nothing is adopted into a week map that did not load from Supabase.
+      if (!fullyLoadedRef.current) return;
       const pollSeq = ++wttPollSeqRef.current;
       try {
         let { data, error } = await fetchAllRows(() => supabase
@@ -2339,8 +2346,8 @@ export default function MusicTimetableApp() {
       setStudents(prev => prev.map(s => promotedIds.has(s.id) ? { ...s, status: "pending" } : s));
     }
   }, [weeklyTimetables]);
-  useEffect(() => { if (storageReady.current && tallyEntries.length > 0) { saveData(STORAGE_KEYS.tallyEntries, tallyEntries); if (sessionUserId && !isDev) syncTallyEntriesToSupabase(tallyEntries, sessionUserId).catch(err => logError("Tally entries Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Tally entries — no Supabase session"); } }, [tallyEntries, sessionUserId]);
-  useEffect(() => { if (storageReady.current) { saveData(STORAGE_KEYS.masterBreaks, masterBreaks); if (sessionUserId && !isDev) syncMasterBreaksToSupabase(masterBreaks, sessionUserId).catch(err => logError("Master breaks Supabase sync failed", err.message)); else if (masterBreaks.length > 0 && !isDev) console.warn("[sync] Master breaks — no Supabase session"); } }, [masterBreaks, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current && tallyEntries.length > 0) { saveData(STORAGE_KEYS.tallyEntries, tallyEntries); if (sessionUserId && !isDev) syncTallyEntriesToSupabase(tallyEntries, sessionUserId).catch(err => logError("Tally entries Supabase sync failed", err.message)); else if (!isDev) console.warn("[sync] Tally entries — no Supabase session"); } }, [tallyEntries, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) { saveData(STORAGE_KEYS.masterBreaks, masterBreaks); if (sessionUserId && !isDev) syncMasterBreaksToSupabase(masterBreaks, sessionUserId).catch(err => logError("Master breaks Supabase sync failed", err.message)); else if (masterBreaks.length > 0 && !isDev) console.warn("[sync] Master breaks — no Supabase session"); } }, [masterBreaks, sessionUserId]);
 
   // Keep refs in sync with latest state (for use in timer/backfill without stale closures)
   useEffect(() => { weeklyTimetablesRef.current = weeklyTimetables; }, [weeklyTimetables]);
@@ -2357,7 +2364,7 @@ export default function MusicTimetableApp() {
   // semantic via derived display; the persisted WTT.missed madeUp / makeupEligible
   // patches the batch produced are no longer the source of truth.
 
-  useEffect(() => { if (storageReady.current) saveData(STORAGE_KEYS.contacts, contacts); if (storageReady.current && sessionUserId && !isDev) { syncContactsToSupabase(contacts, sessionUserId).catch(err => logError("Contacts Supabase sync failed", err.message)); } else if (storageReady.current && contacts.length > 0 && !isDev) { console.warn("[sync] Contacts — no Supabase session"); } }, [contacts, sessionUserId]);
+  useEffect(() => { if (storageReady.current && fullyLoadedRef.current) saveData(STORAGE_KEYS.contacts, contacts); if (storageReady.current && fullyLoadedRef.current && sessionUserId && !isDev) { syncContactsToSupabase(contacts, sessionUserId).catch(err => logError("Contacts Supabase sync failed", err.message)); } else if (storageReady.current && fullyLoadedRef.current && contacts.length > 0 && !isDev) { console.warn("[sync] Contacts — no Supabase session"); } }, [contacts, sessionUserId]);
 
   // Auto-backup to localStorage whenever important data changes (silent, always available)
   useEffect(() => {
@@ -2609,6 +2616,8 @@ export default function MusicTimetableApp() {
   // ── Claude Actions — execute a tool call from the Claude panel ──────────
   // Returns a result string that gets sent back to Claude as a tool_result.
   const executeTool = (name, input) => {
+    const refusal = assistantRefusal(fullyLoadedRef.current);
+    if (refusal) return refusal;
     try {
       // ── Shared date helpers ──────────────────────────────────────────────
       const buildDateParts = (dateStr) => {

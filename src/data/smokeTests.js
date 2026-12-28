@@ -59,6 +59,7 @@ import { runPdfGridTextTests, runSpecialistPdfRequestTests, runSpecialistUpdateR
 import { runLoaderErrorTests } from "./loaderErrorSmokeTests";
 import { runSupabasePagingTests } from "./supabasePagingSmokeTests";
 import { runLoadStateTests } from "./loadStateSmokeTests";
+import { runWriteGateTests } from "./writeGateSmokeTests";
 
 export function runSmokeTests(logErrorFn) {
   const results = [];
@@ -555,6 +556,9 @@ export function runSmokeTests(logErrorFn) {
 
   // ── Per-collection load state (v2.50.0) ──
   runLoadStateTests(assert, assertAsync);
+
+  // ── Write gate: closed until fully loaded (v2.50.0) ──
+  runWriteGateTests(assert, assertAsync);
 
   if (pending.length > 0) Promise.all(pending).then(() => reportSmokeResults(results, logErrorFn));
   else reportSmokeResults(results, logErrorFn);
