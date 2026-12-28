@@ -42,30 +42,21 @@ export function teacherActualsRowToEntry(row) {
 
 // ── Load all rows ────────────────────────────────────────────
 // No filter — admin sees every teacher's actuals across every
-// school. Returns a map keyed by tri-key. Returns {} on error or
-// empty (mirrors weeklyAdjustmentsDB.js's fail-soft behaviour;
-// caller treats absence as "no ghost layer to render").
-export async function loadTeacherActualsFromSupabase() {
-  try {
-    const { data, error } = await supabase
-      .from(TABLE)
-      .select("teacher_id, week_key, school_id, lessons, missed, notes, updated_at");
+// school. Returns a map keyed by tri-key, {} when the table is empty.
+// Throws on error, so a failed load is never mistaken for "no ghost
+// layer to render". `client` is injectable for the smoke tests.
+export async function loadTeacherActualsFromSupabase(client = supabase) {
+  const { data, error } = await client
+    .from(TABLE)
+    .select("teacher_id, week_key, school_id, lessons, missed, notes, updated_at");
 
-    if (error) {
-      console.error("[teacherActualsDB] load error:", error);
-      return {};
-    }
-    if (!data || data.length === 0) return {};
+  if (error) throw new Error(error.message);
 
-    const result = {};
-    for (const row of data) {
-      if (!row.week_key || !row.school_id || !row.teacher_id) continue;
-      const key = teacherActualsStorageKey(row.week_key, row.school_id, row.teacher_id);
-      result[key] = teacherActualsRowToEntry(row);
-    }
-    return result;
-  } catch (err) {
-    console.error("[teacherActualsDB] load exception:", err);
-    return {};
+  const result = {};
+  for (const row of data || []) {
+    if (!row.week_key || !row.school_id || !row.teacher_id) continue;
+    const key = teacherActualsStorageKey(row.week_key, row.school_id, row.teacher_id);
+    result[key] = teacherActualsRowToEntry(row);
   }
+  return result;
 }

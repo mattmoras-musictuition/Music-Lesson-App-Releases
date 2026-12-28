@@ -1416,8 +1416,11 @@ export default function MusicTimetableApp() {
   useEffect(() => {
     let sub;
     const load = async () => {
-      const data = await loadTeacherActualsFromSupabase();
-      setTeacherActuals(data);
+      try {
+        setTeacherActuals(await loadTeacherActualsFromSupabase());
+      } catch (err) {
+        console.error("Failed to load teacher actuals from Supabase:", err.message);
+      }
     };
     load();
     sub = supabase
@@ -2120,7 +2123,7 @@ export default function MusicTimetableApp() {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
         const supabaseTally = await loadTallyEntriesFromSupabase(currentSession?.user?.id);
-        if (supabaseTally && supabaseTally.length > 0) {
+        if (supabaseTally.length > 0) {
           tally = supabaseTally;
           saveData(STORAGE_KEYS.tallyEntries, tally); // keep localStorage cache fresh
         } else {

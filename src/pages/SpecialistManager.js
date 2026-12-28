@@ -322,8 +322,9 @@ export function SpecialistManager({ specialists, setSpecialists, schools, studen
       const school = schools.find(s => s.id === preview.schoolId);
       setReplacing(true);
       try {
-        const fresh = await loadSpecialistsFromSupabase();
-        if (!fresh) throw new Error("couldn't read the current specialist classes from the database. Nothing was changed.");
+        let fresh;
+        try { fresh = await loadSpecialistsFromSupabase(); }
+        catch { throw new Error("couldn't read the current specialist classes from the database. Nothing was changed."); }
         if (fresh.length === 0 && specialists.length > 0) throw new Error("the database returned no specialist classes, which doesn't match this computer. Nothing was changed.");
         const swap = swapSchoolEntries(fresh, preview.schoolId, valid, uid);
         await saveReplacedSpecialistsBackup(REPLACED_BACKUP_KEY, buildReplacedBackup({ schoolId: preview.schoolId, schoolName: school?.name, rows: swap.removed, replacedAt: new Date().toISOString() }));

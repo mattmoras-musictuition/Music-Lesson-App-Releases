@@ -8,21 +8,20 @@ import { supabase } from "../supabaseClient";
 
 // ---- LOAD ----
 // Reads all master_break rows for the current user from Supabase.
-// Returns an array of camelCase break objects, or null on error.
-export async function loadMasterBreaksFromSupabase() {
-  const { data, error } = await supabase
+// Returns an array of camelCase break objects. Throws on error — null used to
+// be returned, which callers could not tell apart from an empty table.
+// `client` is injectable for the smoke tests.
+export async function loadMasterBreaksFromSupabase(client = supabase) {
+  const { data, error } = await client
     .from("master_breaks")
     .select("*")
     .order("school_id")
     .order("day")
     .order("time");
 
-  if (error) {
-    console.error("loadMasterBreaksFromSupabase error:", error);
-    return null;
-  }
+  if (error) throw new Error(error.message);
 
-  return data.map((row) => ({
+  return (data || []).map((row) => ({
     id:       row.id,
     schoolId: row.school_id,
     day:      row.day,

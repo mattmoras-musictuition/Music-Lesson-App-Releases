@@ -12,9 +12,11 @@ import { supabase } from "../supabaseClient";
 
 // ---- LOAD ----
 // Reads all tally entry rows for the current user from Supabase.
-// Returns an array of camelCase tally entry objects, or null on error.
-export async function loadTallyEntriesFromSupabase(userId) {
-  let query = supabase
+// Returns an array of camelCase tally entry objects. Throws on error — null used to
+// be returned, which was silently treated as an empty table.
+// `client` is injectable for the smoke tests.
+export async function loadTallyEntriesFromSupabase(userId, client = supabase) {
+  let query = client
     .from("tally_entries")
     .select("*")
     .order("week_key")
@@ -25,12 +27,9 @@ export async function loadTallyEntriesFromSupabase(userId) {
 
   const { data, error } = await query;
 
-  if (error) {
-    console.error("loadTallyEntriesFromSupabase error:", error);
-    return null;
-  }
+  if (error) throw new Error(error.message);
 
-  return data.map((row) => ({
+  return (data || []).map((row) => ({
     id:             row.id,
     lessonKey:      row.lesson_key,
     lessonId:       row.lesson_id,

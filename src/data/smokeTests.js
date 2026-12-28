@@ -56,6 +56,7 @@ import { runBandAbsenceCharacterizationTests, runBandAbsenceHelperTests, runBand
 import { runPolyfillTests } from "./polyfillsSmokeTests";
 import { runClassMappingTests, runReplaceSwapTests, runInstructionsMapTests, runBlankTimeTests, runReviewEditTests } from "./specialistImportSmokeTests";
 import { runPdfGridTextTests, runSpecialistPdfRequestTests, runSpecialistUpdateRequestTests, runSpecialistNonGridTests } from "./pdfGridTextSmokeTests";
+import { runLoaderErrorTests } from "./loaderErrorSmokeTests";
 
 export function runSmokeTests(logErrorFn) {
   const results = [];
@@ -543,6 +544,9 @@ export function runSmokeTests(logErrorFn) {
   runInstructionsMapTests(assert);
   runBlankTimeTests(assert);
   runReviewEditTests(assert);
+
+  // ── Loaders throw on a database error (v2.50.0) ──
+  runLoaderErrorTests(assertAsync);
 
   if (pending.length > 0) Promise.all(pending).then(() => reportSmokeResults(results, logErrorFn));
   else reportSmokeResults(results, logErrorFn);

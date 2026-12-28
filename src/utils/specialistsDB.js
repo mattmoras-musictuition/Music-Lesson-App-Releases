@@ -8,21 +8,20 @@ import { supabase } from "../supabaseClient";
 
 // ---- LOAD ----
 // Reads all specialist rows for the current user from Supabase.
-// Returns an array of camelCase specialist objects, or null on error.
-export async function loadSpecialistsFromSupabase() {
-  const { data, error } = await supabase
+// Returns an array of camelCase specialist objects. Throws on error — null used to
+// be returned, which callers could not tell apart from an empty table.
+// `client` is injectable for the smoke tests.
+export async function loadSpecialistsFromSupabase(client = supabase) {
+  const { data, error } = await client
     .from("specialists")
     .select("*")
     .order("school_id")
     .order("day")
     .order("start_time");
 
-  if (error) {
-    console.error("loadSpecialistsFromSupabase error:", error);
-    return null;
-  }
+  if (error) throw new Error(error.message);
 
-  return data.map((row) => ({
+  return (data || []).map((row) => ({
     id:        row.id,
     schoolId:  row.school_id,
     className: row.class_name,
