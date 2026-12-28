@@ -5,6 +5,7 @@
 
 import { loadCollections, isFullyLoaded, LOADED, FAILED } from "../utils/loadState";
 import { REQUIRED_COLLECTIONS } from "../utils/startupLoad";
+import { NotLoadedBanner } from "../components/NotLoadedBanner";
 
 export function runLoadStateTests(assert, assertAsync) {
   const run = async (load, opts = {}, spec = {}) => {
@@ -42,4 +43,8 @@ export function runLoadStateTests(assert, assertAsync) {
   assert("fully loaded: every start-up collection is required", REQUIRED_COLLECTIONS.length, 22);
   assert("fully loaded: teacherActuals is required", isFullyLoaded({ ...all, teacherActuals: FAILED }, REQUIRED_COLLECTIONS), false);
   assert("fully loaded: the real list, all loaded", isFullyLoaded(all, REQUIRED_COLLECTIONS), true);
+
+  assert("banner: hidden once fully loaded", NotLoadedBanner({ fullyLoaded: true }), null);
+  assert("banner: exact text while not fully loaded", NotLoadedBanner({ fullyLoaded: false }).props.children,
+    "Not fully loaded — the app couldn't reach the database when it started. Nothing you change will be saved. Quit and reopen once you're online.");
 }

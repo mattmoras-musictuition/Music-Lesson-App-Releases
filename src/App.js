@@ -73,6 +73,7 @@ import { runSmokeTests } from "./data/smokeTests";
 
 // ── Components ───────────────────────────────────────────────
 import { ComposeModal } from "./components/ComposeModal";
+import { NotLoadedBanner } from "./components/NotLoadedBanner";
 import { ExportDialog } from "./components/ExportDialog";
 import { PageTitle, NavButtons, PAGE_COLORS } from "./components/ui/SharedUI";
 
@@ -999,6 +1000,7 @@ export default function MusicTimetableApp() {
   // While false: the client refuses writes (supabaseClient.js) and every save
   // effect below returns early, so nothing is sent, queued or cached.
   const fullyLoadedRef = useRef(false);
+  const [fullyLoaded, setFullyLoaded] = useState(false); // same value, for the banner
   const teacherActualsLoadRef = useRef(null); // Promise<"loaded" | "failed">
   const wttSyncDebounceRef = useRef(null); // debounce timer for weekly timetable Supabase sync
   const wttOwnWrittenAtRef = useRef({}); // { "weekKey|schoolId": updated_at } — timestamps we wrote ourselves
@@ -1927,6 +1929,7 @@ export default function MusicTimetableApp() {
       status.teacherActuals = await teacherActualsLoadRef.current;
       fullyLoadedRef.current = isFullyLoaded(status, REQUIRED_COLLECTIONS);
       setWritesAllowed(fullyLoadedRef.current);
+      setFullyLoaded(fullyLoadedRef.current);
       applyStartupDataRef.current(values);
       // Viewed lanes: localStorage only (cluster 8a — view-switching, no Supabase)
       setViewedLanes(await loadData(STORAGE_KEYS.viewedLanes, {}));
@@ -4977,6 +4980,7 @@ export default function MusicTimetableApp() {
           DEV MODE — Supabase writes disabled
         </div>
       )}
+      <NotLoadedBanner fullyLoaded={fullyLoaded} offsetTop={isDev ? 22 : 0} />
       {composeEmail && (
         <ComposeModal
           key={composeEmail._queueKey || composeEmail.to?.join(',') || 'compose'}
