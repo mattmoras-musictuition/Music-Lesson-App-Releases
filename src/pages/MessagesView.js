@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { MessageSquare, Plus, Send, X, Search, Users, Paperclip } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 import { PageTitle } from "../components/ui/SharedUI";
 
 // ── Constants ─────────────────────────────────────────────────
@@ -316,10 +317,10 @@ export function MessagesView({
     setLoading(true);
     try {
       // 1. Thread IDs for admin
-      const { data: myMemberships, error: e1 } = await supabase
+      const { data: myMemberships, error: e1 } = await fetchAllRows(() => supabase
         .from("thread_members")
         .select("thread_id")
-        .eq("user_id", ADMIN_ID);
+        .eq("user_id", ADMIN_ID), { tieBreakers: ["thread_id", "user_id"] });
       if (e1) throw e1;
       if (!myMemberships || myMemberships.length === 0) {
         setThreads([]); setLoading(false); return;
@@ -327,10 +328,10 @@ export function MessagesView({
       const threadIds = myMemberships.map(r => r.thread_id);
 
       // 2. Thread rows
-      const { data: threadRows, error: e2 } = await supabase
+      const { data: threadRows, error: e2 } = await fetchAllRows(() => supabase
         .from("threads")
         .select("*")
-        .in("id", threadIds);
+        .in("id", threadIds));
       if (e2) throw e2;
 
       // 3. All members for those threads
@@ -353,20 +354,20 @@ export function MessagesView({
       }
 
       // 5. Message reads for admin
-      const { data: readRows } = await supabase
+      const { data: readRows } = await fetchAllRows(() => supabase
         .from("message_reads")
         .select("*")
-        .eq("user_id", ADMIN_ID);
+        .eq("user_id", ADMIN_ID), { tieBreakers: ["thread_id", "user_id"] });
 
       // Session 95: 6. Unread candidates — all non-admin messages across these
       // threads. We only need id/thread_id/created_at to count, not bodies.
       // Compared against readsMap to tally per thread. Single query rather
       // than N per-thread counts.
-      const { data: unreadCandidates } = await supabase
+      const { data: unreadCandidates } = await fetchAllRows(() => supabase
         .from("messages")
         .select("id, thread_id, created_at")
         .in("thread_id", threadIds)
-        .neq("sender_id", ADMIN_ID);
+        .neq("sender_id", ADMIN_ID));
 
       // ── Build maps ───────────────────────────────────────────
       const membersMap = {};
@@ -410,11 +411,11 @@ export function MessagesView({
     if (!threadId) return;
     setLoadingMsgs(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await fetchAllRows(() => supabase
         .from("messages")
         .select("*")
         .eq("thread_id", threadId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: true }));
       if (error) throw error;
       setMessages(data || []);
     } catch (err) {

@@ -13,6 +13,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 
 const LIST_COLUMNS = "id, teacher_id, period_start, period_end, status, hourly_rate, total_hours, total_amount, submitted_at, invoice_number, admin_seen_at";
 // Plus each invoice's linked hours dates (day_slips.invoice_id FK), which
@@ -29,11 +30,11 @@ export function subscribeSentInvoices(fn) {
   return () => listeners.delete(fn);
 }
 
-const listSent = (columns) => supabase
+const listSent = (columns) => fetchAllRows(() => supabase
   .from("teacher_invoices")
   .select(columns)
   .eq("status", "sent")
-  .order("submitted_at", { ascending: false });
+  .order("submitted_at", { ascending: false }));
 
 // Load sent invoices (no PDFs), newest first, with their linked hours dates.
 // If the hours embed is refused, the plain list still loads (invoices then

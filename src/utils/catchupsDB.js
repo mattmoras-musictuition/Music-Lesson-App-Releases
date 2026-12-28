@@ -28,6 +28,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { uid } from "./helpers";
 
 // Dev-mode signature: src/supabaseClient.js wraps the client in
@@ -100,12 +101,12 @@ function toRow(catchup) {
 // reserved word in SQL DDL but supabase-js passes column names
 // verbatim to PostgREST, which handles quoting transparently.
 export async function loadCatchupsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("catchups")
     .select("*")
     .order("week_key")
     .order("day")
-    .order("time");
+    .order("time"));
   if (error) throw error;
   return (data || []).map(fromRow);
 }

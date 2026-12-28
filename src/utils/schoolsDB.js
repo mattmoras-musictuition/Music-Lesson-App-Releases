@@ -5,6 +5,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 // ── Shape converters ─────────────────────────────────────────
 // The app uses camelCase; Supabase columns use snake_case.
@@ -56,10 +57,10 @@ function fromRow(row) {
  * Throws on network/auth error — caller should catch and fall back.
  */
 export async function loadSchoolsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("schools")
     .select("*")
-    .order("name");
+    .order("name"));
   if (error) throw error;
   return (data || []).map(fromRow);
 }
@@ -88,22 +89,6 @@ export async function syncSchoolsToSupabase(schools, userId) {
 
   // 2. Delete any Supabase schools that no longer exist locally
   //    Fetch all Supabase IDs for this user first, then delete the extras.
-  const { data: remoteRows, error: fetchError } = await supabase
-    .from("schools")
-    .select("id")
-    .eq("user_id", userId);
-  if (fetchError) throw fetchError;
-
-  const localIds = new Set(schools.map(s => s.id));
-  const toDelete = (remoteRows || [])
-    .map(r => r.id)
-    .filter(id => !localIds.has(id));
-
-  if (toDelete.length > 0) {
-    const { error: deleteError } = await supabase
-      .from("schools")
-      .delete()
-      .in("id", toDelete);
-    if (deleteError) throw deleteError;
-  }
+  const { error: deleteError } = await deleteMissingRows(supabase, "schools", userId, schools.map(s => s.id));
+  if (deleteError) throw deleteError;
 }

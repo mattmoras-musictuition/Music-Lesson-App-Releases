@@ -24,6 +24,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { uid } from "./helpers";
 
 // ── Shape converter ──────────────────────────────────────────
@@ -67,10 +68,10 @@ function toRow(lane) {
 // created_at-asc gives a stable insertion-order walk, matching
 // teacherCoverageDB's lane ordering convention.
 export async function loadTemporaryLanesFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("temporary_lanes")
     .select("*")
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true }));
   if (error) throw error;
   return (data || []).map(fromRow);
 }

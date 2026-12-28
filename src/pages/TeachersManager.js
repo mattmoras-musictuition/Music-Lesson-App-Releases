@@ -10,6 +10,7 @@ import { uid, getInstColor, staffContactEmail } from "../utils/helpers";
 import { parseTeacherCSV } from "../data/parsers";
 import { Card, PageTitle, NavButtons, Btn, Input, Tag, EmptyState, FileUpload, PAGE_COLORS } from "../components/ui/SharedUI";
 import { supabase, createIsolatedAuthClient } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 import { rowToInterruption } from "../utils/interruptionsDB";
 import { deleteSlip } from "../data/slipsDB";
 import { fetchResourceTaxonomies } from "../utils/resourcesDB";
@@ -131,9 +132,9 @@ function TeacherInvoiceSection({ teacherId, colors, notify }) {
     setLoading(true);
     try {
       const [invRes, slipRes, intrRes] = await Promise.all([
-        supabase.from("teacher_invoices").select("*").eq("teacher_id", teacherId).order("period_start", { ascending: false }),
-        supabase.from("day_slips").select("*").eq("teacher_id", teacherId).is("invoice_id", null).order("slip_date"),
-        supabase.from("interruptions").select("*"),
+        fetchAllRows(() => supabase.from("teacher_invoices").select("*").eq("teacher_id", teacherId).order("period_start", { ascending: false })),
+        fetchAllRows(() => supabase.from("day_slips").select("*").eq("teacher_id", teacherId).is("invoice_id", null).order("slip_date")),
+        fetchAllRows(() => supabase.from("interruptions").select("*")),
       ]);
       // Drafts aren't submitted (submitted_at is their creation time) — sent only.
       setInvoices((invRes.data || []).filter(inv => inv.status !== "draft"));

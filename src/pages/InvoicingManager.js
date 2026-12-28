@@ -22,6 +22,7 @@ import { enrolmentIdFor } from "../utils/enrolmentsDB";
 import { getEnrolmentTermDeductionMath, getGroupTermDeductionMath } from "../utils/tallyDerive";
 import { PageTitle, NavButtons, Btn } from "../components/ui/SharedUI";
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 // Session 95: preferredFirstName — extracts "Jenny" from "Jennifer (Jenny) Smith",
 // else returns first word. Used in _invoiceMergeCtx so parent/student names in
 // invoice emails show the short/familiar form instead of full legal name.
@@ -874,8 +875,8 @@ export function InvoicingManager({
         //    pass can protect rows with recorded payments (Guard B); parent_name
         //    is read only for the kept-rows warning. None of these are written.
         //    Read errors do not abort the upsert — they only suppress the delete.
-        const { data: existing, error: selErr } = await supabase
-          .from("invoices").select("id, parent_name, amount_received, is_cash_payment, received_at");
+        const { data: existing, error: selErr } = await fetchAllRows(() => supabase
+          .from("invoices").select("id, parent_name, amount_received, is_cash_payment, received_at"));
 
         // 2. Upsert validated sent invoices (10 admin-owned columns only)
         let upsertedCount = 0;

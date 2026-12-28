@@ -8,13 +8,14 @@
 // is upserted, and only a band the admin deleted is deleted, by id.
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { rowToBand, planBandUpsert } from "./bandsSync";
 
 export async function loadBandsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("bands")
     .select("*")
-    .order("name", { ascending: true });
+    .order("name", { ascending: true }));
   if (error) throw new Error(error.message);
   return (data || []).map(rowToBand);
 }

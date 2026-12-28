@@ -9,6 +9,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 // ---- LOAD ----
 // Reads all tally entry rows for the current user from Supabase.
@@ -16,16 +17,13 @@ import { supabase } from "../supabaseClient";
 // be returned, which was silently treated as an empty table.
 // `client` is injectable for the smoke tests.
 export async function loadTallyEntriesFromSupabase(userId, client = supabase) {
-  let query = client
-    .from("tally_entries")
-    .select("*")
-    .order("week_key")
-    .order("day")
-    .order("student_name");
-
-  if (userId) query = query.eq("user_id", userId);
-
-  const { data, error } = await query;
+  const { data, error } = await fetchAllRows(() => {
+    const query = client.from("tally_entries").select("*");
+    return (userId ? query.eq("user_id", userId) : query)
+      .order("week_key")
+      .order("day")
+      .order("student_name");
+  });
 
   if (error) throw new Error(error.message);
 
@@ -109,34 +107,6 @@ export async function syncTallyEntriesToSupabase(tallyEntries, userId) {
   }
 
   // Delete rows that no longer exist locally
-  const currentIds = new Set(tallyEntries.map((e) => e.id));
-  const { data: remoteRows, error: fetchError } = await supabase
-    .from("tally_entries")
-    .select("id")
-    .eq("user_id", userId);
-
-  if (fetchError) {
-    console.error("syncTallyEntriesToSupabase fetch error:", fetchError);
-    return;
-  }
-
-  const toDelete = remoteRows
-    .map((r) => r.id)
-    .filter((id) => !currentIds.has(id));
-
-  if (toDelete.length > 0) {
-    // Batch deletes too, just in case
-    const BATCH_SIZE = 500;
-    for (let i = 0; i < toDelete.length; i += BATCH_SIZE) {
-      const batch = toDelete.slice(i, i + BATCH_SIZE);
-      const { error: deleteError } = await supabase
-        .from("tally_entries")
-        .delete()
-        .in("id", batch);
-
-      if (deleteError) {
-        console.error("syncTallyEntriesToSupabase delete error:", deleteError);
-      }
-    }
-  }
+  const { error: deleteError } = await deleteMissingRows(supabase, "tally_entries", userId, tallyEntries.map((e) => e.id));
+  if (deleteError) console.error("syncTallyEntriesToSupabase delete error:", deleteError);
 }

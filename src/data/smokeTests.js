@@ -57,6 +57,7 @@ import { runPolyfillTests } from "./polyfillsSmokeTests";
 import { runClassMappingTests, runReplaceSwapTests, runInstructionsMapTests, runBlankTimeTests, runReviewEditTests } from "./specialistImportSmokeTests";
 import { runPdfGridTextTests, runSpecialistPdfRequestTests, runSpecialistUpdateRequestTests, runSpecialistNonGridTests } from "./pdfGridTextSmokeTests";
 import { runLoaderErrorTests } from "./loaderErrorSmokeTests";
+import { runSupabasePagingTests } from "./supabasePagingSmokeTests";
 
 export function runSmokeTests(logErrorFn) {
   const results = [];
@@ -547,6 +548,9 @@ export function runSmokeTests(logErrorFn) {
 
   // ── Loaders throw on a database error (v2.50.0) ──
   runLoaderErrorTests(assertAsync);
+
+  // ── Paging past 1000 rows + batched diff deletes (v2.50.0) ──
+  runSupabasePagingTests(assertAsync);
 
   if (pending.length > 0) Promise.all(pending).then(() => reportSmokeResults(results, logErrorFn));
   else reportSmokeResults(results, logErrorFn);

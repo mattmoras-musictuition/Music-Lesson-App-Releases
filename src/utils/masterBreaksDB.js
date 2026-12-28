@@ -5,6 +5,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 // ---- LOAD ----
 // Reads all master_break rows for the current user from Supabase.
@@ -12,12 +13,12 @@ import { supabase } from "../supabaseClient";
 // be returned, which callers could not tell apart from an empty table.
 // `client` is injectable for the smoke tests.
 export async function loadMasterBreaksFromSupabase(client = supabase) {
-  const { data, error } = await client
+  const { data, error } = await fetchAllRows(() => client
     .from("master_breaks")
     .select("*")
     .order("school_id")
     .order("day")
-    .order("time");
+    .order("time"));
 
   if (error) throw new Error(error.message);
 
@@ -56,29 +57,6 @@ export async function syncMasterBreaksToSupabase(masterBreaks, userId) {
   }
 
   // Delete rows that no longer exist locally
-  const currentIds = masterBreaks.map((b) => b.id);
-  const { data: remoteRows, error: fetchError } = await supabase
-    .from("master_breaks")
-    .select("id")
-    .eq("user_id", userId);
-
-  if (fetchError) {
-    console.error("syncMasterBreaksToSupabase fetch error:", fetchError);
-    return;
-  }
-
-  const toDelete = remoteRows
-    .map((r) => r.id)
-    .filter((id) => !currentIds.includes(id));
-
-  if (toDelete.length > 0) {
-    const { error: deleteError } = await supabase
-      .from("master_breaks")
-      .delete()
-      .in("id", toDelete);
-
-    if (deleteError) {
-      console.error("syncMasterBreaksToSupabase delete error:", deleteError);
-    }
-  }
+  const { error: deleteError } = await deleteMissingRows(supabase, "master_breaks", userId, masterBreaks.map((b) => b.id));
+  if (deleteError) console.error("syncMasterBreaksToSupabase delete error:", deleteError);
 }

@@ -37,6 +37,7 @@ import { Card, PageTitle, NavButtons, Btn, Input, Tag, EmptyState, FileUpload, C
 import { ErrorLogPanel, DashboardBackupBar } from "../components/ErrorLogPanel";
 import { ExportDialog } from "../components/ExportDialog";
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 import { refreshSentInvoices, subscribeSentInvoices, markInvoicesSeen, requestInvoicesFolder } from "../utils/teacherInvoicesDB";
 import { invoicePeriodLabel } from "../data/teacherInvoices";
 
@@ -839,12 +840,12 @@ export function Dashboard({ schools, students, enrolments, catchups = [], teache
       try {
         const cutoff = new Date();
         cutoff.setDate(cutoff.getDate() - 30); // show uploads from last 30 days
-        const { data } = await supabase
+        const { data } = await fetchAllRows(() => supabase
           .from("documents")
           .select("id, label, type, file_name, teacher_id, uploaded_at")
           .not("teacher_id", "is", null)
           .gte("uploaded_at", cutoff.toISOString())
-          .order("uploaded_at", { ascending: false });
+          .order("uploaded_at", { ascending: false }));
         setStaffUploadedDocs(data || []);
       } catch (err) {
         console.error("Dashboard: failed to load staff docs", err);

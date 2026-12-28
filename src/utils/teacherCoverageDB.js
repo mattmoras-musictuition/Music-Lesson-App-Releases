@@ -28,6 +28,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { uid, isPastWeek } from "./helpers";
 
 // ── Shape converter ──────────────────────────────────────────
@@ -64,14 +65,13 @@ function fromRow(row) {
 // filteredLessons. Cluster 4a originally sorted by teacher_id as a
 // placeholder before insertion order mattered.
 export async function loadTeacherCoverageFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("teacher_coverage")
     .select("*")
     .eq("status", "active")
     .order("school_id")
     .order("day")
-    .order("created_at", { ascending: true })
-    .order("id");
+    .order("created_at", { ascending: true }));
   if (error) throw error;
   return (data || []).map(fromRow);
 }
@@ -84,14 +84,13 @@ export async function loadTeacherCoverageFromSupabase() {
 // Module-level so the ~20 getCardTeacherId callers need no new argument.
 // Empty index = v2.49.7 behaviour (day-lane fallback for archived lanes).
 export async function loadArchivedLanesFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("teacher_coverage")
     .select("*")
     .eq("status", "archived")
     .order("school_id")
     .order("day")
-    .order("created_at", { ascending: true })
-    .order("id");
+    .order("created_at", { ascending: true }));
   if (error) throw error;
   return (data || []).map(fromRow);
 }

@@ -7,6 +7,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 // ── DB row → camelCase JS object ─────────────────────────────
 function rowToContact(row) {
@@ -47,10 +48,10 @@ function contactToRow(contact, userId) {
 
 // ── Load all contacts for the current user ───────────────────
 export async function loadContactsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("contacts")
     .select("*")
-    .order("name", { ascending: true });
+    .order("name", { ascending: true }));
 
   if (error) throw new Error(error.message);
   return (data || []).map(rowToContact);
@@ -71,11 +72,7 @@ export async function syncContactsToSupabase(contacts, userId) {
   // 2. Delete any Supabase rows no longer in the local array
   const currentIds = contacts.map(c => c.id);
   if (currentIds.length === 0) return;
-  const { error: deleteError } = await supabase
-    .from("contacts")
-    .delete()
-    .eq("user_id", userId)
-    .not("id", "in", `(${currentIds.join(",")})`);
+  const { error: deleteError } = await deleteMissingRows(supabase, "contacts", userId, currentIds);
 
   if (deleteError) throw new Error(deleteError.message);
 }

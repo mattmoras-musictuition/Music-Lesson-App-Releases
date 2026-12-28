@@ -3,6 +3,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 function rowToGroup(row) {
   return {
@@ -36,10 +37,10 @@ function groupToRow(group, userId) {
 }
 
 export async function loadGroupsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("groups")
     .select("*")
-    .order("name", { ascending: true });
+    .order("name", { ascending: true }));
   if (error) throw new Error(error.message);
   return (data || []).map(rowToGroup);
 }
@@ -54,10 +55,6 @@ export async function syncGroupsToSupabase(groups, userId) {
 
   const currentIds = groups.map(g => g.id);
   if (currentIds.length === 0) return;
-  const { error: deleteError } = await supabase
-    .from("groups")
-    .delete()
-    .eq("user_id", userId)
-    .not("id", "in", `(${currentIds.join(",")})`);
+  const { error: deleteError } = await deleteMissingRows(supabase, "groups", userId, currentIds);
   if (deleteError) throw new Error(deleteError.message);
 }

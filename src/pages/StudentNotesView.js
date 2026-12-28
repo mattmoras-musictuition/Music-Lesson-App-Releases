@@ -23,6 +23,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { Users, Search, X, ChevronRight, ChevronDown, StickyNote, Paperclip } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 import { PageTitle, EmptyState } from "../components/ui/SharedUI";
 import { preferredDisplayName, preferredFirstName } from "../utils/studentName";
 import { buildStudentMTTTeacherIndex } from "../utils/helpers";
@@ -160,8 +161,8 @@ export function StudentNotesView({
     (async () => {
       try {
         const [notesRes, attsRes] = await Promise.all([
-          supabase.from("student_notes").select("subject_type, subject_id"),
-          supabase.from("student_attachments").select("subject_type, subject_id"),
+          fetchAllRows(() => supabase.from("student_notes").select("subject_type, subject_id")),
+          fetchAllRows(() => supabase.from("student_attachments").select("subject_type, subject_id")),
         ]);
         if (cancelled) return;
         if (!notesRes.error) {

@@ -7,6 +7,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 import { pickEnrolment } from "./enrolmentPreference";
 
 // ── Match a card's identity to an enrolment ──────────────────
@@ -128,11 +129,11 @@ function enrolmentToRow(enrolment, userId) {
 
 // ── Load all enrolments for the current user ────────────────
 export async function loadEnrolmentsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("enrolments")
     .select("*")
     .order("student_id", { ascending: true })
-    .order("instrument", { ascending: true });
+    .order("instrument", { ascending: true }));
 
   if (error) throw new Error(error.message);
   return (data || []).map(rowToEnrolment);
@@ -154,11 +155,8 @@ export async function syncEnrolmentsToSupabase(enrolments, userId) {
 
   // 2. Delete any Supabase rows whose id is not in the current local array
   const currentIds = enrolments.map(e => e.id);
-  const { error: deleteError } = await supabase
-    .from("enrolments")
-    .delete()
-    .eq("user_id", userId)
-    .not("id", "in", `(${currentIds.join(",")})`);
+  if (currentIds.length === 0) return; // never sweep the table from an empty list
+  const { error: deleteError } = await deleteMissingRows(supabase, "enrolments", userId, currentIds);
 
   if (deleteError) throw new Error(deleteError.message);
 }

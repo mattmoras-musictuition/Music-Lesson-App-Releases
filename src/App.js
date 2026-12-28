@@ -14,6 +14,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 
 // ── Auth & Supabase ──────────────────────────────────────────
 import { supabase } from "./supabaseClient";
+import { fetchAllRows } from "./utils/supabasePaging";
 import { LoginScreen } from "./pages/LoginScreen";
 import { loadSchoolsFromSupabase, syncSchoolsToSupabase } from "./utils/schoolsDB";
 import { loadTeachersFromSupabase, syncTeachersToSupabase } from "./utils/teachersDB";
@@ -40,7 +41,7 @@ import { loadSpecialistsFromSupabase, syncSpecialistsToSupabase } from "./utils/
 import { loadMasterBreaksFromSupabase, syncMasterBreaksToSupabase } from "./utils/masterBreaksDB";
 import { loadTallyEntriesFromSupabase, syncTallyEntriesToSupabase } from "./utils/tallyEntriesDB";
 import { loadTimetableFromSupabase, syncTimetableToSupabase } from "./utils/timetableDB";
-import { loadWeeklyAdjustmentsFromSupabase, syncWeeklyAdjustmentsToSupabase, deleteWeeklyAdjustmentRow, WEEKLY_SELECT, MISSING_DAY_EDITED_MESSAGE } from "./utils/weeklyAdjustmentsDB";
+import { loadWeeklyAdjustmentsFromSupabase, syncWeeklyAdjustmentsToSupabase, deleteWeeklyAdjustmentRow, WEEKLY_SELECT, WEEKLY_ROW_KEY, MISSING_DAY_EDITED_MESSAGE } from "./utils/weeklyAdjustmentsDB";
 import { stampChangedDays, normaliseDayEditedAt, isMissingDayEditedColumn } from "./utils/dayEdits";
 import { planWeekDeletes, pollShouldSkipKey, withoutPendingDeletes, splitStorageKey, pendingWeekDeleteKeys, readPendingWeekDeletes, writePendingWeekDeletes } from "./utils/weekDeletes";
 import { loadTeacherActualsFromSupabase, teacherActualsStorageKey, teacherActualsRowToEntry } from "./utils/teacherActualsDB";
@@ -1346,7 +1347,7 @@ export default function MusicTimetableApp() {
     let cancelled = false;
     const poll = async () => {
       try {
-        const { data } = await supabase.from("teachers").select("id, last_seen");
+        const { data } = await fetchAllRows(() => supabase.from("teachers").select("id, last_seen"));
         if (cancelled || !data) return;
         const map = {};
         for (const row of data) map[row.id] = row.last_seen;
@@ -1397,7 +1398,7 @@ export default function MusicTimetableApp() {
   useEffect(() => {
     let sub;
     const load = async () => {
-      const { data } = await supabase.from("voice_notes").select("*").order("created_at", { ascending: false });
+      const { data } = await fetchAllRows(() => supabase.from("voice_notes").select("*").order("created_at", { ascending: false }));
       setSharedVoiceNotes(data || []);
     };
     load();
@@ -2529,13 +2530,13 @@ export default function MusicTimetableApp() {
       if (wttPendingWriteRef.current) return;
       const pollSeq = ++wttPollSeqRef.current;
       try {
-        let { data, error } = await supabase
+        let { data, error } = await fetchAllRows(() => supabase
           .from("weekly_adjustments")
-          .select(WEEKLY_SELECT + ", updated_at");
+          .select(WEEKLY_SELECT + ", updated_at"), WEEKLY_ROW_KEY);
         if (error && isMissingDayEditedColumn(error)) {
-          ({ data, error } = await supabase
+          ({ data, error } = await fetchAllRows(() => supabase
             .from("weekly_adjustments")
-            .select("week_key, school_id, lessons, missed, notes, generated_at, breaks, updated_at"));
+            .select("week_key, school_id, lessons, missed, notes, generated_at, breaks, updated_at"), WEEKLY_ROW_KEY));
         }
         if (error || !data) return;
         let changed = false;

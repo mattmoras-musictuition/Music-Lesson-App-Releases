@@ -14,6 +14,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 
 // Snake_case DB row → in-memory resource object. Field names mirror
 // the columns (no camelCase rename) so the same object round-trips
@@ -91,10 +92,10 @@ function resourceToRow(r) {
 // Load the whole shared library (all rows), mapped through the full
 // mapper. Ordered by label for stable display.
 export async function loadResourcesFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("resources")
     .select("*")
-    .order("label", { ascending: true });
+    .order("label", { ascending: true }));
   if (error) throw new Error(error.message);
   return (data || []).map(rowToResource);
 }
@@ -385,11 +386,11 @@ export async function loadSubjectNameMaps() {
   const studentsById = new Map();
   const groupsById = new Map();
   try {
-    const { data } = await supabase.from("students").select("id, name");
+    const { data } = await fetchAllRows(() => supabase.from("students").select("id, name"));
     for (const s of data || []) studentsById.set(s.id, s.name || "");
   } catch (err) { console.warn("[resources] students load failed:", err?.message); }
   try {
-    const { data } = await supabase.from("groups").select("id, name");
+    const { data } = await fetchAllRows(() => supabase.from("groups").select("id, name"));
     for (const g of data || []) groupsById.set(g.id, g.name || "");
   } catch (err) { console.warn("[resources] groups load failed:", err?.message); }
   return { studentsById, groupsById };
@@ -415,10 +416,10 @@ export function resolveSubjectName(subjectType, subjectId, maps) {
 // Load the whole shared library as raw rows, ordered by label. (Distinct from
 // loadResourcesFromSupabase, which maps rows for the admin Resource Library.)
 export async function loadResources() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("resources")
     .select("*")
-    .order("label", { ascending: true });
+    .order("label", { ascending: true }));
   if (error) throw error;
   return data || [];
 }

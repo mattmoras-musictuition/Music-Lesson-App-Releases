@@ -5,6 +5,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 // ── Shape converters ─────────────────────────────────────────
 
@@ -60,11 +61,11 @@ function fromRow(row) {
 // Order by sort_order first (teacher's drag-reordered position), falling back
 // to name for any rows with a null sort_order (older data pre-migration).
 export async function loadTeachersFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("teachers")
     .select("*")
     .order("sort_order", { ascending: true, nullsFirst: false })
-    .order("name");
+    .order("name"));
   if (error) throw error;
   return (data || []).map(fromRow);
 }
@@ -85,22 +86,6 @@ export async function syncTeachersToSupabase(teachers, userId) {
   }
 
   // Delete any remote teachers that no longer exist locally
-  const { data: remoteRows, error: fetchError } = await supabase
-    .from("teachers")
-    .select("id")
-    .eq("user_id", userId);
-  if (fetchError) throw fetchError;
-
-  const localIds = new Set(teachers.map(t => t.id));
-  const toDelete = (remoteRows || [])
-    .map(r => r.id)
-    .filter(id => !localIds.has(id));
-
-  if (toDelete.length > 0) {
-    const { error: deleteError } = await supabase
-      .from("teachers")
-      .delete()
-      .in("id", toDelete);
-    if (deleteError) throw deleteError;
-  }
+  const { error: deleteError } = await deleteMissingRows(supabase, "teachers", userId, teachers.map(t => t.id));
+  if (deleteError) throw deleteError;
 }

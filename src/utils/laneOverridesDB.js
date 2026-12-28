@@ -13,6 +13,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { uid } from "./helpers";
 
 // ── Shape converter ──────────────────────────────────────────
@@ -36,9 +37,9 @@ function fromRow(row) {
 // RLS scopes to auth.uid() = user_id (per the cluster 6 schema policy);
 // no client-side .eq("user_id", ...) filter needed.
 export async function loadLaneOverridesFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("lane_overrides")
-    .select("*");
+    .select("*"));
   if (error) throw error;
   return (data || []).map(fromRow);
 }

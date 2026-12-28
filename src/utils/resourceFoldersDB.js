@@ -17,6 +17,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 
 // Turn a Supabase error into a thrown Error that carries the FULL detail
 // (message + code + details + hint) so a swallowed failure can never again
@@ -48,12 +49,12 @@ async function _authUid() {
 // personal-scope rows (admin only ever creates shared folders, and RLS
 // keeps other scopes out of reach anyway).
 export async function listSharedFolders() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("resource_folders")
     .select("id, name, parent_id, position")
     .eq("scope", "shared")
     .order("position", { ascending: true })
-    .order("name", { ascending: true });
+    .order("name", { ascending: true }));
   if (error) _fail("listSharedFolders", error);
   return (data || []).map(f => ({
     id: f.id,
@@ -106,11 +107,11 @@ export async function deleteFolder(id) {
 // Resource ids filed DIRECTLY in this folder (non-recursive).
 export async function listFolderItemResourceIds(folderId) {
   if (!folderId) return [];
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("resource_folder_items")
     .select("resource_id")
     .eq("folder_id", folderId)
-    .order("position", { ascending: true });
+    .order("position", { ascending: true }), { tieBreakers: ["resource_id"] });
   if (error) _fail("listFolderItemResourceIds", error);
   return (data || []).map(r => r.resource_id);
 }

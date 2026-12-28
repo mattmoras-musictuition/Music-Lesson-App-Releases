@@ -14,6 +14,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { X, Library, FileText, Link2 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "../utils/supabasePaging";
 import { loadResources, fetchResourceTaxonomies } from "../utils/resourcesDB";
 import { FilterDropdown } from "./FilterDropdown";
 
@@ -51,7 +52,7 @@ export function LibraryPicker({ onSelect, onClose, title = "Attach from library"
       }
     })();
     fetchResourceTaxonomies().then(setTax);
-    supabase.from("schools").select("id, name").order("name").then(({ data }) => setSchools(data || []));
+    fetchAllRows(() => supabase.from("schools").select("id, name").order("name")).then(({ data }) => setSchools(data || []));
   }, []);
 
   const instrumentOptions = useMemo(() => tax.instruments.map(v => ({ value: v, label: v })), [tax.instruments]);

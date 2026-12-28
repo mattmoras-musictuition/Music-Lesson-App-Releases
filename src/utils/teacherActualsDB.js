@@ -20,6 +20,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 
 const TABLE = "teacher_actuals";
 
@@ -46,9 +47,9 @@ export function teacherActualsRowToEntry(row) {
 // Throws on error, so a failed load is never mistaken for "no ghost
 // layer to render". `client` is injectable for the smoke tests.
 export async function loadTeacherActualsFromSupabase(client = supabase) {
-  const { data, error } = await client
+  const { data, error } = await fetchAllRows(() => client
     .from(TABLE)
-    .select("teacher_id, week_key, school_id, lessons, missed, notes, updated_at");
+    .select("teacher_id, week_key, school_id, lessons, missed, notes, updated_at"), { tieBreakers: ["week_key", "school_id", "teacher_id"] });
 
   if (error) throw new Error(error.message);
 

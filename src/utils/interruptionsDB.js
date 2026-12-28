@@ -4,6 +4,7 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows, deleteMissingRows } from "./supabasePaging";
 
 export function rowToInterruption(row) {
   return {
@@ -39,10 +40,10 @@ function interruptionToRow(interruption, userId) {
 }
 
 export async function loadInterruptionsFromSupabase() {
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows(() => supabase
     .from("interruptions")
     .select("*")
-    .order("date", { ascending: true });
+    .order("date", { ascending: true }));
   if (error) throw new Error(error.message);
   return (data || []).map(rowToInterruption);
 }
@@ -57,11 +58,7 @@ export async function syncInterruptionsToSupabase(interruptions, userId) {
 
   const currentIds = interruptions.map(i => i.id);
   if (currentIds.length === 0) return;
-  const { error: deleteError } = await supabase
-    .from("interruptions")
-    .delete()
-    .eq("user_id", userId)
-    .not("id", "in", `(${currentIds.join(",")})`);
+  const { error: deleteError } = await deleteMissingRows(supabase, "interruptions", userId, currentIds);
   if (deleteError) throw new Error(deleteError.message);
 }
 

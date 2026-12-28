@@ -19,9 +19,12 @@
 // ============================================================
 
 import { supabase } from "../supabaseClient";
+import { fetchAllRows } from "./supabasePaging";
 import { normaliseDayEditedAt, isMissingDayEditedColumn } from "./dayEdits";
 
 const TABLE = "weekly_adjustments";
+// One row per week + school, so the pair is the stable paging key.
+export const WEEKLY_ROW_KEY = { tieBreakers: ["week_key", "school_id"] };
 
 // Convert a Supabase row to the app's entry shape
 function rowToEntry(row) {
@@ -47,10 +50,10 @@ export const MISSING_DAY_EDITED_MESSAGE =
 // Returns the full weeklyTimetables map: { "weekKey|schoolId": entry }
 // Returns {} (empty object) if the table is empty — caller falls back to localStorage.
 export async function loadWeeklyAdjustmentsFromSupabase() {
-  let { data, error } = await supabase.from(TABLE).select(WEEKLY_SELECT);
+  let { data, error } = await fetchAllRows(() => supabase.from(TABLE).select(WEEKLY_SELECT), WEEKLY_ROW_KEY);
   if (error && isMissingDayEditedColumn(error)) {
     console.error("[weeklyAdjustmentsDB] " + MISSING_DAY_EDITED_MESSAGE);
-    ({ data, error } = await supabase.from(TABLE).select(WEEKLY_SELECT_LEGACY));
+    ({ data, error } = await fetchAllRows(() => supabase.from(TABLE).select(WEEKLY_SELECT_LEGACY), WEEKLY_ROW_KEY));
   }
   if (error) throw error;
   if (!data || data.length === 0) return {};
