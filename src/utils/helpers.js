@@ -284,26 +284,19 @@ export const setInstColorOverrides = (map) => {
     .then(({ error }) => { if (error) console.warn("[sync] instrument colours save failed:", error.message); });
 };
 
-// Load instrument colours from Supabase (called once on app mount).
-// Falls back to localStorage if Supabase is unavailable.
+// Load instrument colours from Supabase (called at start-up). Throws on error;
+// the localStorage copy is then used by _loadInstColorOverrides.
 export const loadInstColorsFromSupabase = async () => {
-  try {
-    const { data, error } = await supabase
-      .from("app_settings")
-      .select("value")
-      .eq("key", "instrument_colors")
-      .maybeSingle();
-    if (error) throw error;
-    if (data?.value && typeof data.value === "object") {
-      _instColorOverrides = data.value;
-      try { localStorage.setItem("mt-instrument-colors", JSON.stringify(data.value)); } catch {}
-      return data.value;
-    }
-  } catch (err) {
-    console.warn("[sync] instrument colours load failed, using localStorage:", err.message);
-  }
-  // Fall back to localStorage
-  return _loadInstColorOverrides();
+  const { data, error } = await supabase
+    .from("app_settings")
+    .select("value")
+    .eq("key", "instrument_colors")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data?.value || typeof data.value !== "object") return null;
+  _instColorOverrides = data.value;
+  try { localStorage.setItem("mt-instrument-colors", JSON.stringify(data.value)); } catch {}
+  return data.value;
 };
 
 export const getInstColor = (inst, isGroup) => {

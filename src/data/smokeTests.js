@@ -58,6 +58,7 @@ import { runClassMappingTests, runReplaceSwapTests, runInstructionsMapTests, run
 import { runPdfGridTextTests, runSpecialistPdfRequestTests, runSpecialistUpdateRequestTests, runSpecialistNonGridTests } from "./pdfGridTextSmokeTests";
 import { runLoaderErrorTests } from "./loaderErrorSmokeTests";
 import { runSupabasePagingTests } from "./supabasePagingSmokeTests";
+import { runLoadStateTests } from "./loadStateSmokeTests";
 
 export function runSmokeTests(logErrorFn) {
   const results = [];
@@ -551,6 +552,9 @@ export function runSmokeTests(logErrorFn) {
 
   // ── Paging past 1000 rows + batched diff deletes (v2.50.0) ──
   runSupabasePagingTests(assertAsync);
+
+  // ── Per-collection load state (v2.50.0) ──
+  runLoadStateTests(assert, assertAsync);
 
   if (pending.length > 0) Promise.all(pending).then(() => reportSmokeResults(results, logErrorFn));
   else reportSmokeResults(results, logErrorFn);
